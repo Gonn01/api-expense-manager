@@ -10,6 +10,8 @@ const CATALOG = Object.freeze({
         otherPerson: "La otra persona",
         aUser: "Un usuario",
         unsharedConfirmed: "Tus pagos pendientes quedaron confirmados.",
+        deleteOffer: (who) => `${who} eliminó un gasto compartido. ¿Querés eliminarlo vos también? Respondé en Notificaciones.`,
+        entityDeleteOffer: (who) => `${who} eliminó una entidad compartida con vos. ¿Querés eliminar la tuya y sus gastos también? Respondé en Notificaciones.`,
         paymentPendingAnonymous: "Tenés un pago para confirmar en Compartidos",
         events: {
             [PusherEvent.COMPARTIDO_NUEVO]: () => "Recibiste un nuevo gasto compartido",
@@ -31,6 +33,7 @@ const CATALOG = Object.freeze({
             [PusherEvent.EDICION_RECHAZADA]: (who) => `${who} rechazó la edición`,
             [PusherEvent.ENTIDAD_VINCULADA]: (who) => `${who} te vinculó a una de sus entidades`,
             [PusherEvent.ENTIDAD_DESVINCULADA]: (who) => `${who} dejó de tener su entidad vinculada con vos`,
+            [PusherEvent.ENTIDAD_ELIMINADA]: (who) => `${who} eliminó una entidad que tenía vinculada con vos`,
             [PusherEvent.GASTO_POSTERGADO]: (who) => `${who} postergó un gasto compartido`,
             [PusherEvent.GASTO_POSTERGACION_QUITADA]: (who) => `${who} quitó la postergación de un gasto compartido`,
         },
@@ -40,6 +43,8 @@ const CATALOG = Object.freeze({
         otherPerson: "The other person",
         aUser: "A user",
         unsharedConfirmed: "Your pending payments were confirmed.",
+        deleteOffer: (who) => `${who} deleted a shared expense. Do you want to delete it too? Reply in Notifications.`,
+        entityDeleteOffer: (who) => `${who} deleted an entity shared with you. Do you want to delete yours and its expenses too? Reply in Notifications.`,
         paymentPendingAnonymous: "You have a payment to confirm in Shared",
         events: {
             [PusherEvent.COMPARTIDO_NUEVO]: () => "You received a new shared expense",
@@ -61,6 +66,7 @@ const CATALOG = Object.freeze({
             [PusherEvent.EDICION_RECHAZADA]: (who) => `${who} rejected the edit`,
             [PusherEvent.ENTIDAD_VINCULADA]: (who) => `${who} linked you to one of their entities`,
             [PusherEvent.ENTIDAD_DESVINCULADA]: (who) => `${who} no longer has their entity linked to you`,
+            [PusherEvent.ENTIDAD_ELIMINADA]: (who) => `${who} deleted an entity that was linked to you`,
             [PusherEvent.GASTO_POSTERGADO]: (who) => `${who} postponed a shared expense`,
             [PusherEvent.GASTO_POSTERGACION_QUITADA]: (who) => `${who} removed the postponement of a shared expense`,
         },
@@ -84,8 +90,16 @@ export function buildPushMessage(event, data = {}, language = DEFAULT_LANGUAGE) 
     const who = RECEIVER_EVENTS.has(event)
         ? data.receiverName || texts.aUser
         : data.actorName || texts.otherPerson;
-    const body = render(who);
-    const confirmed = event === PusherEvent.COMPARTIDO_DESVINCULADO && data.confirmedPayments > 0;
+    const offer = data.offerDelete === true;
+    const body =
+        offer && event === PusherEvent.COMPARTIDO_DESVINCULADO
+            ? texts.deleteOffer(who)
+            : offer && event === PusherEvent.ENTIDAD_ELIMINADA
+              ? texts.entityDeleteOffer(who)
+              : render(who);
+    const confirmed =
+        (event === PusherEvent.COMPARTIDO_DESVINCULADO || event === PusherEvent.ENTIDAD_ELIMINADA) &&
+        data.confirmedPayments > 0;
 
     return { title: texts.title, body: confirmed ? `${body} ${texts.unsharedConfirmed}` : body };
 }

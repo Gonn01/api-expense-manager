@@ -8,7 +8,7 @@ import { EdicionesCompartidasRepository } from "../repositories/ediciones-compar
 import { GastosService } from "../services/gastos.service.js";
 import { PagosCompartidosService } from "../services/pagos-compartidos.service.js";
 
-export function makeGastosController() {
+export function makeGastosService() {
     const gastosRepository = new GastosRepository();
     const movementsRepository = new MovementsRepository();
     const entidadesFinancierasRepository = new EntidadesFinancierasRepository();
@@ -22,7 +22,7 @@ export function makeGastosController() {
         edicionesRepository: new EdicionesCompartidasRepository(),
     });
 
-    const gastosService = new GastosService({
+    return new GastosService({
         gastosRepository,
         movementsRepository,
         entidadesFinancierasRepository,
@@ -31,8 +31,8 @@ export function makeGastosController() {
         pagosCompartidosService,
         edicionesRepository: new EdicionesCompartidasRepository(),
     });
+}
 
-    const gastosController = new GastosController(gastosService);
-
-    return gastosController;
+export function makeGastosController() {
+    return new GastosController(makeGastosService());
 }

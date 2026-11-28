@@ -12,6 +12,9 @@ export const MovementType = Object.freeze({
     UNPOSTPONED: 'UNPOSTPONED',
     LINK: 'LINK',
     UNLINK: 'UNLINK',
+    ENTITY_DELETED: 'ENTITY_DELETED',
+    ENTITY_RESTORED: 'ENTITY_RESTORED',
+    UNSHARED: 'UNSHARED',
     PURCHASE_CREATED: 'PURCHASE_CREATED',
     PAYMENT_REQUESTED: 'PAYMENT_REQUESTED',
     PAYMENT_REVERTED: 'PAYMENT_REVERTED',
@@ -105,6 +108,7 @@ export const PusherEvent = Object.freeze({
     EDICION_CANCELADA: 'edicion.cancelada',
     ENTIDAD_VINCULADA: 'entidad.vinculada',
     ENTIDAD_DESVINCULADA: 'entidad.desvinculada',
+    ENTIDAD_ELIMINADA: 'entidad.eliminada',
     GASTO_POSTERGADO: 'gasto.postergado',
     GASTO_POSTERGACION_QUITADA: 'gasto.postergacion_quitada',
 });

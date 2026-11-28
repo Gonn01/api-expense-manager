@@ -241,6 +241,18 @@ describe("baja y restauración de entidades", () => {
         expect(await countMovements(conEntidad, "RESTORE")).toBe(1);
     });
 
+    it("no restaura una entidad que no está eliminada", async () => {
+        const restored = await ana.put(`/entidades-financieras/${entity}/restaurar`);
+
+        expect(restored.status).toBe(404);
+        expect(restored.code).toBe("ENTIDAD_NOT_FOUND");
+        const movimientos = await executeQuery(
+            "SELECT id FROM financial_entities_movements WHERE financial_entity_id = $1 AND movement_type = 'ENTITY_RESTORED'",
+            [entity],
+        );
+        expect(movimientos).toHaveLength(0);
+    });
+
     it("al eliminar la entidad saca sus gastos de la sesión abierta", async () => {
         const gasto = await createExpense(ana, entity);
         await ana.post("/settlement/session");

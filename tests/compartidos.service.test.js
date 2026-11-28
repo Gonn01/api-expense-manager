@@ -101,6 +101,18 @@ describe("CompartidosService.aprobar: vínculo con el emisor", () => {
         expect(entidadesFinancierasRepository.vincularUsuario).toHaveBeenCalledTimes(1);
         expect(entidadesFinancierasRepository.vincularUsuario).toHaveBeenCalledWith(9, RECEPTOR, EMISOR);
     });
+
+    it("con entidad nueva registra creación, vinculación y gasto en ese orden", async () => {
+        entidadesFinancierasRepository.getById.mockResolvedValue([{ id: 9, user_id: RECEPTOR, linked_user_id: EMISOR }]);
+
+        await service.aprobar(GASTO.id, RECEPTOR, null, "Juan");
+
+        expect(movementsRepository.createEntidadLog.mock.calls.map(([id, type]) => [id, type])).toEqual([
+            [9, "CREATION"],
+            [9, "LINK"],
+            [9, "PURCHASE_CREATED"],
+        ]);
+    });
 });
 
 describe("CompartidosService.rechazar", () => {

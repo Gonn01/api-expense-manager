@@ -77,10 +77,11 @@ describe("notificaciones", () => {
 
         await ana.delete(`/entidades-financieras/${ownerEntity}`);
         const data = await feed(beto);
-        const aviso = data.items.find((item) => item.event === "entidad.desvinculada");
+        const aviso = data.items.find((item) => item.event === "entidad.eliminada");
 
         expect(data.items.length).toBeGreaterThan(inicial.items.length);
-        expect(aviso.data).toMatchObject({ actorName: "Ana" });
+        expect(data.items.filter((item) => item.event === "compartido.desvinculado")).toHaveLength(0);
+        expect(aviso.data).toMatchObject({ actorName: "Ana", offerDelete: true });
         expect(String(aviso.data.entityId)).toBe(String(entityDeBeto.id));
     });
 
@@ -150,5 +151,68 @@ describe("notificaciones", () => {
         expect(segunda.items).toHaveLength(1);
         expect(segunda.next_before).toBeNull();
         expect(primera.items.map((i) => i.id)).not.toContain(segunda.items[0].id);
+    });
+});
+
+describe("ofrecer eliminar el gasto que la otra persona eliminó", () => {
+    async function ofertaDeBeto() {
+        const shared = await createSharedExpense(ana, beto);
+        await ana.delete(`/gastos/${shared.ownerExpense}`);
+        const oferta = (await feed(beto)).items.find((item) => item.event === "compartido.desvinculado");
+        return { shared, oferta };
+    }
+
+    it("al aceptar elimina el gasto propio y no se puede responder dos veces", async () => {
+        const { shared, oferta } = await ofertaDeBeto();
+        expect(oferta.data).toMatchObject({ offerDelete: true, actorName: "Ana" });
+        expect(String(oferta.data.ownGastoId)).toBe(String(shared.copyId));
+
+        const respuesta = await beto.post(`/notificaciones/${oferta.id}/eliminar-gasto`, { eliminar: true });
+        expect(respuesta.status).toBe(200);
+        expect(respuesta.data.notification.data.deleteAnswer).toBe("DELETED");
+        expect(respuesta.data.notification.read_at).not.toBeNull();
+        expect((await beto.get(`/gastos/${shared.copyId}`)).status).toBe(404);
+
+        const otra = await beto.post(`/notificaciones/${oferta.id}/eliminar-gasto`, { eliminar: false });
+        expect(otra.data.notification.data.deleteAnswer).toBe("DELETED");
+    });
+
+    it("al rechazar conserva el gasto propio", async () => {
+        const { shared, oferta } = await ofertaDeBeto();
+
+        const respuesta = await beto.post(`/notificaciones/${oferta.id}/eliminar-gasto`, { eliminar: false });
+
+        expect(respuesta.data.notification.data.deleteAnswer).toBe("KEPT");
+        expect((await beto.get(`/gastos/${shared.copyId}`)).status).toBe(200);
+    });
+
+    it("otro usuario no puede responder", async () => {
+        const { oferta } = await ofertaDeBeto();
+
+        const respuesta = await carla.post(`/notificaciones/${oferta.id}/eliminar-gasto`, { eliminar: true });
+
+        expect(respuesta.status).toBe(404);
+        expect(respuesta.code).toBe("NOTIFICACION_NOT_FOUND");
+    });
+
+    it("al eliminar una entidad ofrece una sola vez eliminar la entidad propia con sus gastos", async () => {
+        const shared = await createSharedExpense(ana, beto);
+        await ana.delete(`/entidades-financieras/${shared.ownerEntity}`);
+
+        const avisos = (await feed(beto)).items.filter((item) =>
+            ["entidad.eliminada", "compartido.desvinculado"].includes(item.event),
+        );
+        expect(avisos).toHaveLength(1);
+        const [oferta] = avisos;
+        expect(oferta.data.offerDelete).toBe(true);
+
+        const respuesta = await beto.post(`/notificaciones/${oferta.id}/eliminar-gasto`, { eliminar: true });
+
+        expect(respuesta.status).toBe(200);
+        expect(respuesta.data.notification.data.deleteAnswer).toBe("DELETED");
+        expect((await beto.get(`/gastos/${shared.copyId}`)).status).toBe(404);
+        expect((await beto.get(`/entidades-financieras/${oferta.data.entityId}`)).status).toBe(404);
+        const avisosDeAna = (await feed(ana)).items.filter((item) => item.event === "entidad.eliminada");
+        expect(avisosDeAna).toHaveLength(0);
     });
 });

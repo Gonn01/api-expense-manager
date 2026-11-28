@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NotificacionesService } from "../services/notificaciones.service.js";
 import { datosDeNotificacion, debeNotificar } from "../utils/notifications.js";
 
-vi.mock("../db.js", () => ({ executeQuery: vi.fn() }));
+vi.mock("../db.js", () => ({ executeQuery: vi.fn(), withTransaction: (fn) => fn() }));
 vi.mock("../utils/logs_custom.js", () => ({ logRed: vi.fn() }));
+vi.mock("../utils/pusher.js", () => ({ triggerCompartidos: vi.fn() }));
 
 describe("NotificacionesService", () => {
     let notificacionesRepository;
@@ -58,6 +59,127 @@ describe("NotificacionesService", () => {
 
     it("marcar todas deja el contador en cero", async () => {
         await expect(service.marcarTodasLeidas(5)).resolves.toEqual({ unread_count: 0 });
+    });
+});
+
+describe("NotificacionesService.responderEliminacion", () => {
+    const OFERTA = {
+        id: "7",
+        event: "compartido.desvinculado",
+        data: { actorName: "Juan", offerDelete: true, ownGastoId: 40 },
+        read_at: null,
+    };
+    let notificacionesRepository;
+    let gastosService;
+    let service;
+
+    beforeEach(() => {
+        notificacionesRepository = {
+            getForUpdate: vi.fn(async () => [OFERTA]),
+            guardarRespuestaEliminacion: vi.fn(async (id, userId, answer) => [
+                { ...OFERTA, read_at: "2026-11-28", data: { ...OFERTA.data, deleteAnswer: answer } },
+            ]),
+            contarNoLeidas: vi.fn(async () => 0),
+        };
+        gastosService = { delete: vi.fn(async () => ({ id: 40 })) };
+        service = new NotificacionesService({
+            notificacionesRepository,
+            gastosService,
+            runInTransaction: (fn) => fn(),
+        });
+    });
+
+    it("al aceptar elimina el gasto propio y guarda la respuesta", async () => {
+        const result = await service.responderEliminacion("7", 5, true);
+
+        expect(gastosService.delete).toHaveBeenCalledWith(40, 5);
+        expect(notificacionesRepository.guardarRespuestaEliminacion).toHaveBeenCalledWith("7", 5, "DELETED");
+        expect(result.notification.data.deleteAnswer).toBe("DELETED");
+        expect(result.unread_count).toBe(0);
+    });
+
+    it("al rechazar conserva el gasto y guarda la respuesta", async () => {
+        await service.responderEliminacion("7", 5, false);
+
+        expect(gastosService.delete).not.toHaveBeenCalled();
+        expect(notificacionesRepository.guardarRespuestaEliminacion).toHaveBeenCalledWith("7", 5, "KEPT");
+    });
+
+    it("si el gasto ya no existe igual registra la respuesta", async () => {
+        gastosService.delete.mockRejectedValue(Object.assign(new Error("x"), { code: "GASTO_NOT_FOUND" }));
+
+        await expect(service.responderEliminacion("7", 5, true)).resolves.toBeTruthy();
+        expect(notificacionesRepository.guardarRespuestaEliminacion).toHaveBeenCalledWith("7", 5, "DELETED");
+    });
+
+    it("una notificación ya respondida no se vuelve a aplicar", async () => {
+        notificacionesRepository.getForUpdate.mockResolvedValue([
+            { ...OFERTA, data: { ...OFERTA.data, deleteAnswer: "KEPT" } },
+        ]);
+
+        const result = await service.responderEliminacion("7", 5, true);
+
+        expect(gastosService.delete).not.toHaveBeenCalled();
+        expect(notificacionesRepository.guardarRespuestaEliminacion).not.toHaveBeenCalled();
+        expect(result.notification.data.deleteAnswer).toBe("KEPT");
+    });
+
+    it("rechaza una notificación ajena o inexistente", async () => {
+        notificacionesRepository.getForUpdate.mockResolvedValue([]);
+
+        await expect(service.responderEliminacion("7", 5, true)).rejects.toMatchObject({
+            code: "NOTIFICACION_NOT_FOUND",
+        });
+    });
+
+    it("rechaza una notificación que no ofrece eliminar", async () => {
+        notificacionesRepository.getForUpdate.mockResolvedValue([
+            { ...OFERTA, data: { actorName: "Juan", ownGastoId: 40 } },
+        ]);
+
+        await expect(service.responderEliminacion("7", 5, true)).rejects.toMatchObject({
+            code: "NOTIFICACION_SIN_ACCION",
+        });
+        expect(gastosService.delete).not.toHaveBeenCalled();
+    });
+
+    it("al aceptar la baja de una entidad elimina la entidad propia sin avisar de vuelta", async () => {
+        const entidadesService = { eliminar: vi.fn(async () => ({ id: 70 })) };
+        service = new NotificacionesService({
+            notificacionesRepository,
+            gastosService,
+            entidadesService,
+            runInTransaction: (fn) => fn(),
+        });
+        notificacionesRepository.getForUpdate.mockResolvedValue([
+            {
+                id: "8",
+                event: "entidad.eliminada",
+                data: { actorName: "Juan", offerDelete: true, entityId: 70 },
+            },
+        ]);
+
+        await service.responderEliminacion("8", 5, true);
+
+        expect(entidadesService.eliminar).toHaveBeenCalledWith(70, 5, { avisar: false });
+        expect(gastosService.delete).not.toHaveBeenCalled();
+        expect(notificacionesRepository.guardarRespuestaEliminacion).toHaveBeenCalledWith("8", 5, "DELETED");
+    });
+
+    it("la baja de una entidad sin nada que borrar no tiene respuesta", async () => {
+        notificacionesRepository.getForUpdate.mockResolvedValue([
+            { id: "8", event: "entidad.eliminada", data: { actorName: "Juan" } },
+        ]);
+
+        await expect(service.responderEliminacion("8", 5, true)).rejects.toMatchObject({
+            code: "NOTIFICACION_SIN_ACCION",
+        });
+    });
+
+    it("exige una respuesta booleana", async () => {
+        await expect(service.responderEliminacion("7", 5, "si")).rejects.toMatchObject({
+            code: "VALIDATION_ERROR",
+        });
     });
 });
 

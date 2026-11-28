@@ -6,7 +6,7 @@ export class MovementsRepository {
             `SELECT id, created_at, movement_type, detail
              FROM financial_entities_movements
              WHERE financial_entity_id = $1
-             ORDER BY created_at DESC`,
+             ORDER BY created_at DESC, id DESC`,
             [entidadId]
         );
     }

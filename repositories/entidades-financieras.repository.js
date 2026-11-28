@@ -112,9 +112,9 @@ export class EntidadesFinancierasRepository {
         return await executeQuery(
             `UPDATE financial_entities
              SET deleted = false
-             WHERE id = $1 AND user_id = $2
+             WHERE id = $1 AND user_id = $2 AND deleted = true
              RETURNING id, name, user_id, deleted, created_at, linked_user_id`,
-            [id, userId], true
+            [id, userId]
         );
     }
 

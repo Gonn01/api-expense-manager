@@ -619,9 +619,9 @@ export class GastosService {
             const linkedId = current[0].linked_purchase_id;
 
             if (this.pagosCompartidosService) {
-                await this.pagosCompartidosService.cerrarCompartido(id, userId);
+                await this.pagosCompartidosService.cerrarCompartido(id, userId, { ofrecerEliminar: true });
                 if (linkedId && delete_linked) {
-                    await this.pagosCompartidosService.cerrarCompartido(linkedId, userId);
+                    await this.pagosCompartidosService.cerrarCompartido(linkedId, userId, { ofrecerEliminar: true });
                 }
             }
 
