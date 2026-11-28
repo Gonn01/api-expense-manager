@@ -296,12 +296,28 @@ export class GastosRepository {
 
   async restoreByEntidad(entidadId) {
     return await executeQuery(
-      `UPDATE purchases SET deleted = false, deleted_with_entity = false
+      `UPDATE purchases SET deleted = false, deleted_with_entity = false, status = 'ACTIVE'
        WHERE financial_entity_id = $1 AND deleted = true AND deleted_with_entity = true
-         AND shared_from_id IS NULL
-         AND NOT EXISTS (SELECT 1 FROM purchases c WHERE c.shared_from_id = purchases.id)
        RETURNING id`,
       [entidadId]
+    );
+  }
+
+  async detachShares(ids) {
+    if (!ids.length) return [];
+    const placeholders = ids.map((_, i) => `$${i + 1}`).join(", ");
+    return await executeQuery(
+      `WITH pares AS (
+         SELECT id, shared_from_id FROM purchases
+         WHERE shared_from_id IS NOT NULL
+           AND (id IN (${placeholders}) OR shared_from_id IN (${placeholders}))
+         FOR UPDATE
+       )
+       UPDATE purchases p SET shared_from_id = NULL
+       FROM pares
+       WHERE p.id = pares.id
+       RETURNING pares.id AS copy_id, pares.shared_from_id AS original_id`,
+      ids
     );
   }
 

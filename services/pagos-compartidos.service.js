@@ -216,12 +216,12 @@ export class PagosCompartidosService {
         });
     }
 
-    async cerrarCompartido(gastoId, userId) {
-        const [cierre] = await this.cerrarCompartidos([gastoId], userId);
+    async cerrarCompartido(gastoId, userId, opciones = {}) {
+        const [cierre] = await this.cerrarCompartidos([gastoId], userId, opciones);
         return cierre ?? null;
     }
 
-    async cerrarCompartidos(gastoIds, userId) {
+    async cerrarCompartidos(gastoIds, userId, { ofrecerEliminar = false, notificar = true } = {}) {
         const iniciales = await this.#estadosConOtraParte(gastoIds);
         if (!iniciales.length) return [];
 
@@ -239,7 +239,7 @@ export class PagosCompartidosService {
             estado,
             confirmedPayments: confirmadosPorGasto.get(String(estado.purchase_id)) ?? 0,
         }));
-        const aNotificar = cierres.filter(({ estado }) => estado.counterparty_user_id != null);
+        const aNotificar = notificar ? cierres.filter(({ estado }) => estado.counterparty_user_id != null) : [];
         const actorName = aNotificar.length ? await this.#actorName(userId) : null;
         await Promise.all(
             aNotificar.map(({ estado, confirmedPayments }) =>
@@ -249,11 +249,15 @@ export class PagosCompartidosService {
                     actorId: userId,
                     actorName,
                     confirmedPayments,
+                    ...(ofrecerEliminar && estado.sibling_status === ExpenseStatus.ACTIVE
+                        ? { offerDelete: true }
+                        : {}),
                 }),
             ),
         );
         return cierres.map(({ estado, confirmedPayments }) => ({
             siblingId: estado.sibling_id,
+            counterpartyUserId: estado.counterparty_user_id ?? null,
             confirmedPayments,
         }));
     }

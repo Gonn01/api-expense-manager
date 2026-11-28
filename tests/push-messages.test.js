@@ -43,6 +43,28 @@ describe("buildPushMessage", () => {
         expect(message.body).toContain("Tus pagos pendientes quedaron confirmados.");
     });
 
+    it("pregunta si quiere eliminar su gasto cuando se ofrece", () => {
+        const message = buildPushMessage(
+            PusherEvent.COMPARTIDO_DESVINCULADO,
+            { actorName: "Juan", offerDelete: true },
+            "es",
+        );
+        expect(message.body).toBe(
+            "Juan eliminó un gasto compartido. ¿Querés eliminarlo vos también? Respondé en Notificaciones.",
+        );
+    });
+
+    it("pregunta por la entidad y sus gastos cuando se ofrece al eliminar una entidad", () => {
+        const message = buildPushMessage(
+            PusherEvent.ENTIDAD_ELIMINADA,
+            { actorName: "Juan", offerDelete: true, confirmedPayments: 1 },
+            "es",
+        );
+        expect(message.body).toBe(
+            "Juan eliminó una entidad compartida con vos. ¿Querés eliminar la tuya y sus gastos también? Respondé en Notificaciones. Tus pagos pendientes quedaron confirmados.",
+        );
+    });
+
     it("usa el texto anónimo de un pago pendiente sin actor", () => {
         expect(buildPushMessage(PusherEvent.PAGO_PENDIENTE, {}, "es").body).toBe(
             "Tenés un pago para confirmar en Compartidos",

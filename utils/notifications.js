@@ -12,6 +12,8 @@ const CAMPOS_GUARDADOS = [
     "confirmedPayments",
     "entityId",
     "ownGastoId",
+    "offerDelete",
+    "entityName",
 ];
 
 const repository = new NotificacionesRepository();

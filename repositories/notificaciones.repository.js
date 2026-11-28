@@ -62,6 +62,27 @@ export class NotificacionesRepository {
         );
     }
 
+    async getForUpdate(id, userId) {
+        return await executeQuery(
+            `SELECT id, event, data, read_at, created_at
+             FROM notifications
+             WHERE id = $1 AND user_id = $2
+             FOR UPDATE`,
+            [id, userId],
+        );
+    }
+
+    async guardarRespuestaEliminacion(id, userId, answer) {
+        return await executeQuery(
+            `UPDATE notifications
+             SET data = data || jsonb_build_object('deleteAnswer', $3::text),
+                 read_at = COALESCE(read_at, NOW())
+             WHERE id = $1 AND user_id = $2
+             RETURNING id, event, data, read_at, created_at`,
+            [id, userId, answer],
+        );
+    }
+
     async marcarTodasLeidas(userId) {
         return await executeQuery(
             `UPDATE notifications

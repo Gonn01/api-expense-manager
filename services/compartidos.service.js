@@ -100,6 +100,10 @@ export class CompartidosService {
         const yaVinculada = await this.entidadesFinancierasRepository.findByLinkedUser(userId, senderUserId);
         if (yaVinculada.length) return;
 
+        await this.#vincularYRegistrar(entityId, userId, senderUserId);
+    }
+
+    async #vincularYRegistrar(entityId, userId, senderUserId) {
         await this.entidadesFinancierasRepository.vincularUsuario(entityId, userId, senderUserId);
         try {
             const [emisor] = await this.gastosRepository.getUserName(senderUserId);
@@ -140,9 +144,7 @@ export class CompartidosService {
                 await this.movementsRepository.createEntidadLog(newEntity.id, MovementType.CREATION);
                 entityId = newEntity.id;
 
-                if (sender) {
-                    await this.entidadesFinancierasRepository.vincularUsuario(entityId, userId, sender.user_id);
-                }
+                if (sender) await this.#vincularYRegistrar(entityId, userId, sender.user_id);
             }
 
             if (!entityId) throw customError(ErrorCode.ENTIDAD_O_NOMBRE_REQUERIDO);

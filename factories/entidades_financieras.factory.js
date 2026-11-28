@@ -8,7 +8,7 @@ import { EntidadesFinancierasService } from "../services/entidades-financieras.s
 import { PagosCompartidosService } from "../services/pagos-compartidos.service.js";
 import { EdicionesCompartidasRepository } from "../repositories/ediciones-compartidas.repository.js";
 
-export function makeEntidadesFinancierasController() {
+export function makeEntidadesFinancierasService() {
     const gastosRepository = new GastosRepository();
     const entidadesFinancierasRepository = new EntidadesFinancierasRepository();
     const movementsRepository = new MovementsRepository();
@@ -22,7 +22,7 @@ export function makeEntidadesFinancierasController() {
         edicionesRepository: new EdicionesCompartidasRepository(),
     });
 
-    const entidadesFinancierasService = new EntidadesFinancierasService({
+    return new EntidadesFinancierasService({
         entidadesFinancierasRepository,
         gastosRepository,
         movementsRepository,
@@ -30,8 +30,8 @@ export function makeEntidadesFinancierasController() {
         settlementRepository,
         pagosCompartidosService,
     });
+}
 
-    const entidadesFinancierasController = new EntidadesFinancierasController(entidadesFinancierasService);
-
-    return entidadesFinancierasController;
+export function makeEntidadesFinancierasController() {
+    return new EntidadesFinancierasController(makeEntidadesFinancierasService());
 }

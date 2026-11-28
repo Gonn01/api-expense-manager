@@ -682,7 +682,7 @@ describe("GastosService", () => {
 
             await service.delete(10, OWNER);
 
-            expect(pagosCompartidosService.cerrarCompartido).toHaveBeenCalledWith(10, OWNER);
+            expect(pagosCompartidosService.cerrarCompartido).toHaveBeenCalledWith(10, OWNER, { ofrecerEliminar: true });
             expect(pagosCompartidosService.cerrarCompartido.mock.invocationCallOrder[0])
                 .toBeLessThan(gastosRepository.delete.mock.invocationCallOrder[0]);
         });
@@ -702,7 +702,7 @@ describe("GastosService", () => {
 
             await service.delete(10, OWNER, true);
 
-            expect(pagosCompartidosService.cerrarCompartido).toHaveBeenCalledWith(12, OWNER);
+            expect(pagosCompartidosService.cerrarCompartido).toHaveBeenCalledWith(12, OWNER, { ofrecerEliminar: true });
         });
     });
 

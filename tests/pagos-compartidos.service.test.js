@@ -193,7 +193,7 @@ describe("PagosCompartidosService", () => {
                 confirmedPayments: 1,
             });
             expect(triggerCompartidos).not.toHaveBeenCalledWith(EMISOR, PusherEvent.PAGO_CONFIRMADO, expect.any(Object));
-            expect(result).toEqual({ siblingId: 20, confirmedPayments: 1 });
+            expect(result).toMatchObject({ siblingId: 20, confirmedPayments: 1 });
         });
 
         it("retira los pagos propios y cancela las reversiones pendientes", async () => {
@@ -247,9 +247,31 @@ describe("PagosCompartidosService", () => {
             expect(gastosRepository.getUserName).toHaveBeenCalledTimes(1);
             expect(triggerCompartidos).toHaveBeenCalledTimes(2);
             expect(result).toEqual([
-                { siblingId: 20, confirmedPayments: 0 },
-                { siblingId: 21, confirmedPayments: 0 },
+                { siblingId: 20, counterpartyUserId: EMISOR, confirmedPayments: 0 },
+                { siblingId: 21, counterpartyUserId: EMISOR, confirmedPayments: 0 },
             ]);
+        });
+
+        it("ofrece eliminar solo si se pide y la copia de la otra persona sigue activa", async () => {
+            gastosRepository.getSharedStates.mockResolvedValue([
+                { purchase_id: 30, gasto_name: "A", sibling_id: 20, sibling_status: "ACTIVE", counterparty_user_id: EMISOR },
+                { purchase_id: 31, gasto_name: "B", sibling_id: 21, sibling_status: "PENDING_APPROVAL", counterparty_user_id: EMISOR },
+            ]);
+            movementsRepository.getPendingPaymentsByPurchases.mockResolvedValue([]);
+
+            await service.cerrarCompartidos([30, 31], RECEPTOR, { ofrecerEliminar: true });
+
+            const datos = triggerCompartidos.mock.calls.map(([, , data]) => data);
+            expect(datos.find((d) => d.gastoId === 20).offerDelete).toBe(true);
+            expect(datos.find((d) => d.gastoId === 21)).not.toHaveProperty("offerDelete");
+        });
+
+        it("no ofrece eliminar si no se pide", async () => {
+            await service.cerrarCompartido(COPIA.id, RECEPTOR);
+
+            for (const [, , data] of triggerCompartidos.mock.calls) {
+                expect(data).not.toHaveProperty("offerDelete");
+            }
         });
 
         it("no registra más pagos que las cuotas que le quedan a la copia", async () => {

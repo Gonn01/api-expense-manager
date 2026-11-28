@@ -51,6 +51,15 @@ describe("aprobación", () => {
         expect(rows.map((r) => r.status)).toEqual(["ACTIVE", "ACTIVE"]);
     });
 
+    it("con entidad nueva el historial queda creación, vinculación y gasto", async () => {
+        const [row] = await executeQuery("SELECT financial_entity_id FROM purchases WHERE id = $1", [shared.copyId]);
+
+        const historial = await beto.get(`/entidades-financieras/${row.financial_entity_id}`);
+        const tipos = historial.data.movements.map((m) => m.movement_type).reverse();
+
+        expect(tipos).toEqual(["CREATION", "LINK", "PURCHASE_CREATED"]);
+    });
+
     it("un tercero no puede aprobar", async () => {
         const otro = await createSharedExpense(ana, carla);
         await executeQuery("UPDATE purchases SET status = 'PENDING_APPROVAL' WHERE id = $1", [otro.copyId]);
@@ -411,7 +420,7 @@ describe("compartir un gasto existente", () => {
 });
 
 describe("baja de una entidad compartida", () => {
-    it("confirma los pagos pendientes de la contraparte y no restaura el gasto compartido", async () => {
+    it("confirma los pagos pendientes de la contraparte y restaura el gasto como individual", async () => {
         await beto.post(`/gastos/${shared.copyId}/settle-quota`, { direct: true });
 
         const [row] = await executeQuery(
@@ -426,9 +435,40 @@ describe("baja de una entidad compartida", () => {
         expect(await countMovements(shared.ownerExpense, "PAYMENT")).toBe(1);
 
         await ana.put(`/entidades-financieras/${row.financial_entity_id}/restaurar`);
-        const [gasto] = await executeQuery("SELECT deleted FROM purchases WHERE id = $1", [shared.ownerExpense]);
-        expect(gasto.deleted).toBe(true);
-        expect((await ana.post(`/gastos/${shared.ownerExpense}/restaurar`)).status).toBe(409);
+        const [gasto] = await executeQuery(
+            "SELECT deleted, status FROM purchases WHERE id = $1",
+            [shared.ownerExpense],
+        );
+        expect(gasto.deleted).toBe(false);
+        expect(gasto.status).toBe("ACTIVE");
+        const [copia] = await executeQuery(
+            "SELECT shared_from_id, deleted FROM purchases WHERE id = $1",
+            [shared.copyId],
+        );
+        expect(copia.shared_from_id).toBeNull();
+        expect(copia.deleted).toBe(false);
+
+        const detalle = await ana.get(`/gastos/${shared.ownerExpense}`);
+        expect(detalle.data.was_shared).toBe(false);
+        expect(detalle.data.shared_partner_name).toBeNull();
+        expect(await countMovements(shared.ownerExpense, "PAYMENT")).toBe(1);
+    });
+
+    it("registra la baja y la restauración en el historial de la entidad", async () => {
+        await ana.delete(`/entidades-financieras/${shared.ownerEntity}`);
+        await ana.put(`/entidades-financieras/${shared.ownerEntity}/restaurar`);
+
+        const historial = await ana.get(`/entidades-financieras/${shared.ownerEntity}`);
+        const tipos = historial.data.movements.map((m) => m.movement_type);
+        expect(tipos.slice(0, 3)).toEqual(["ENTITY_RESTORED", "ENTITY_DELETED", "UNLINK"]);
+    });
+
+    it("al restaurar deja en los dos gastos la línea de que dejó de ser compartido", async () => {
+        await ana.delete(`/entidades-financieras/${shared.ownerEntity}`);
+        await ana.put(`/entidades-financieras/${shared.ownerEntity}/restaurar`);
+
+        expect(await countMovements(shared.ownerExpense, "UNSHARED")).toBe(1);
+        expect(await countMovements(shared.copyId, "UNSHARED")).toBe(1);
     });
 
     it("desvincula la entidad al eliminarla y la restaura sin vínculo", async () => {
@@ -489,6 +529,7 @@ describe("baja de una entidad compartida", () => {
         const [copia] = await executeQuery("SELECT deleted FROM purchases WHERE id = $1", [copiaSinAceptar]);
         expect(copia.deleted).toBe(true);
         expect(await countMovements(copiaSinAceptar, "DELETE")).toBe(1);
-        expect(sentEvents.filter((e) => e.event === "compartido.desvinculado")).toHaveLength(3);
+        expect(sentEvents.filter((e) => e.event === "compartido.desvinculado")).toHaveLength(0);
+        expect(sentEvents.filter((e) => e.event === "entidad.eliminada")).toHaveLength(1);
     });
 });

@@ -53,6 +53,32 @@ export class EntidadesFinancierasService {
     }
   }
 
+  async #avisarBaja(entidad, cierres, actorId) {
+    const vinculado = entidad.linked_user_id;
+    if (!vinculado) return;
+    const confirmedPayments = cierres
+      .filter((c) => String(c.counterpartyUserId) === String(vinculado))
+      .reduce((total, c) => total + (c.confirmedPayments ?? 0), 0);
+    try {
+      await bestEffort(async () => {
+        const [[actor], [entidadPropia]] = await Promise.all([
+          this.gastosRepository.getUserName(actorId),
+          this.entidadesFinancierasRepository.findByLinkedUser(vinculado, actorId),
+        ]);
+        await triggerCompartidos(vinculado, PusherEvent.ENTIDAD_ELIMINADA, {
+          actorId,
+          actorName: actor?.name ?? null,
+          entityId: entidadPropia?.id ?? null,
+          entityName: entidadPropia?.name ?? null,
+          confirmedPayments,
+          ...(entidadPropia ? { offerDelete: true } : {}),
+        });
+      });
+    } catch (err) {
+      logRed(`[notificaciones] no se pudo avisar la baja de la entidad ${entidad.id}: ${err.message}`);
+    }
+  }
+
   async listar(userId) {
     return await this.entidadesFinancierasRepository.listar(userId);
   }
@@ -63,9 +89,15 @@ export class EntidadesFinancierasService {
       if (!rows.length) throw customError(ErrorCode.ENTIDAD_NOT_FOUND);
 
       const restored = await this.gastosRepository.restoreByEntidad(id);
-      await this.movementsRepository.createGastoLogs(
-        restored.map((g) => ({ gastoId: g.id, movementType: MovementType.RESTORE })),
-      );
+      const restoredIds = restored.map((g) => g.id);
+      const pares = await this.gastosRepository.detachShares(restoredIds);
+      const desvinculados = [...new Set(pares.flatMap((p) => [String(p.copy_id), String(p.original_id)]))];
+      const vigentes = desvinculados.length ? await this.gastosRepository.getByIds(desvinculados) : [];
+      await this.movementsRepository.createGastoLogs([
+        ...restoredIds.map((gastoId) => ({ gastoId, movementType: MovementType.RESTORE })),
+        ...vigentes.map((g) => ({ gastoId: g.id, movementType: MovementType.UNSHARED, createdByUserId: userId })),
+      ]);
+      await this.movementsRepository.createEntidadLog(id, MovementType.ENTITY_RESTORED);
 
       return rows;
     });
@@ -158,7 +190,7 @@ export class EntidadesFinancierasService {
     return row;
   }
 
-  async eliminar(id, userId) {
+  async eliminar(id, userId, { avisar = true } = {}) {
     return this.tx(async () => {
       await this.entidadesFinancierasRepository.lockEntities([id], userId);
       const [[entidad], gastos, session] = await Promise.all([
@@ -169,7 +201,8 @@ export class EntidadesFinancierasService {
       if (!entidad) throw customError(ErrorCode.ENTIDAD_NOT_FOUND);
 
       const ids = gastos.map((g) => g.id);
-      await this.pagosCompartidosService?.cerrarCompartidos(ids, userId);
+      const cierres =
+        (await this.pagosCompartidosService?.cerrarCompartidos(ids, userId, { notificar: false })) ?? [];
 
       const [[deleted]] = await Promise.all([
         this.entidadesFinancierasRepository.delete(id, userId),
@@ -187,8 +220,9 @@ export class EntidadesFinancierasService {
           MovementType.UNLINK,
           detalleDesvinculacion(entidad),
         );
-        await this.#avisarVinculo(PusherEvent.ENTIDAD_DESVINCULADA, entidad.linked_user_id, userId);
       }
+      await this.movementsRepository.createEntidadLog(id, MovementType.ENTITY_DELETED);
+      if (avisar) await this.#avisarBaja(entidad, cierres, userId);
 
       return { ...deleted, deleted_purchase_ids: ids.map(String) };
     });

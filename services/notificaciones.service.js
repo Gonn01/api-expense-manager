@@ -1,4 +1,9 @@
 import { customError, ErrorCode } from "../utils/errors.js";
+import { PusherEvent } from "../utils/enums.js";
+import { withTransaction } from "../db.js";
+import { triggerCompartidos } from "../utils/pusher.js";
+
+export const DeleteAnswer = Object.freeze({ DELETED: "DELETED", KEPT: "KEPT" });
 
 const LIMITE_POR_DEFECTO = 30;
 const LIMITE_MAXIMO = 100;
@@ -17,9 +22,24 @@ function normalizarLimite(limit) {
     return Math.min(value, LIMITE_MAXIMO);
 }
 
+function ofreceEliminar(event, data) {
+    if (data.offerDelete !== true) return false;
+    if (event === PusherEvent.COMPARTIDO_DESVINCULADO) return data.ownGastoId != null;
+    if (event === PusherEvent.ENTIDAD_ELIMINADA) return data.entityId != null;
+    return false;
+}
+
 export class NotificacionesService {
-    constructor({ notificacionesRepository }) {
+    constructor({
+        notificacionesRepository,
+        gastosService = null,
+        entidadesService = null,
+        runInTransaction = withTransaction,
+    }) {
         this.notificacionesRepository = notificacionesRepository;
+        this.gastosService = gastosService;
+        this.entidadesService = entidadesService;
+        this.tx = runInTransaction;
     }
 
     async listar(userId, { limit, before } = {}) {
@@ -43,6 +63,64 @@ export class NotificacionesService {
         if (!/^\d+$/.test(String(id))) throw idInvalido("id");
         await this.notificacionesRepository.marcarLeida(id, userId);
         return { unread_count: await this.notificacionesRepository.contarNoLeidas(userId) };
+    }
+
+    async responderEliminacion(id, userId, eliminar) {
+        if (!/^\d+$/.test(String(id))) throw idInvalido("id");
+        if (typeof eliminar !== "boolean") {
+            throw customError(ErrorCode.VALIDATION_ERROR, {
+                message: "Indicá si querés eliminar el gasto.",
+                details: { field: "eliminar" },
+            });
+        }
+
+        const notification = await this.tx(async () => {
+            const [row] = await this.notificacionesRepository.getForUpdate(id, userId);
+            if (!row) throw customError(ErrorCode.NOTIFICACION_NOT_FOUND);
+
+            const data = parseData(row.data);
+            if (!ofreceEliminar(row.event, data)) throw customError(ErrorCode.NOTIFICACION_SIN_ACCION);
+            if (data.deleteAnswer) return { ...row, data };
+
+            if (eliminar && row.event === PusherEvent.ENTIDAD_ELIMINADA) {
+                await this.#eliminarEntidadPropia(data.entityId, userId);
+            } else if (eliminar) {
+                await this.#eliminarGastoPropio(data.ownGastoId, userId);
+                await triggerCompartidos(userId, PusherEvent.COMPARTIDO_DESVINCULADO, {
+                    gastoId: data.ownGastoId,
+                    actorId: userId,
+                });
+            }
+
+            const [updated] = await this.notificacionesRepository.guardarRespuestaEliminacion(
+                id,
+                userId,
+                eliminar ? DeleteAnswer.DELETED : DeleteAnswer.KEPT,
+            );
+            return { ...updated, data: parseData(updated.data) };
+        });
+
+        return {
+            notification,
+            unread_count: await this.notificacionesRepository.contarNoLeidas(userId),
+        };
+    }
+
+    async #eliminarEntidadPropia(entityId, userId) {
+        try {
+            await this.entidadesService.eliminar(entityId, userId, { avisar: false });
+        } catch (err) {
+            if (err?.code !== ErrorCode.ENTIDAD_NOT_FOUND) throw err;
+        }
+        await triggerCompartidos(userId, PusherEvent.ENTIDAD_ELIMINADA, { entityId, actorId: userId });
+    }
+
+    async #eliminarGastoPropio(gastoId, userId) {
+        try {
+            await this.gastosService.delete(gastoId, userId);
+        } catch (err) {
+            if (err?.code !== ErrorCode.GASTO_NOT_FOUND) throw err;
+        }
     }
 
     async marcarTodasLeidas(userId) {

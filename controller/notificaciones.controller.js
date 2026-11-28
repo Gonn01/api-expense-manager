@@ -26,6 +26,20 @@ export class NotificacionesController {
         }
     };
 
+    responderEliminacion = async (req, res) => {
+        try {
+            const { userId } = req.session;
+            const data = await this.notificacionesService.responderEliminacion(
+                req.params.id,
+                userId,
+                req.body?.eliminar,
+            );
+            res.json({ message: "Respuesta registrada", data });
+        } catch (err) {
+            return handleError(res, err);
+        }
+    };
+
     marcarTodasLeidas = async (req, res) => {
         try {
             const { userId } = req.session;

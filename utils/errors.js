@@ -70,7 +70,10 @@ const CATALOG = Object.freeze({
     SETTLEMENT_EMPTY: { status: HttpStatus.CONFLICT, message: "Marcá al menos un gasto para terminar las cuentas, o descartá la sesión." },
     SNAPSHOT_NOT_FOUND: { status: HttpStatus.NOT_FOUND, message: "Snapshot no encontrado" },
 
-    PUSH_NO_CONFIGURADO: { status: HttpStatus.SERVICE_UNAVAILABLE, message: "Las notificaciones push no están configuradas." },
+    NOTIFICACION_NOT_FOUND: { status: HttpStatus.NOT_FOUND, message: "Notificación no encontrada" },
+    NOTIFICACION_SIN_ACCION: { status: HttpStatus.CONFLICT, message: "Esta notificación no tiene nada para responder." },
+
+    PUSH_NO_CONFIGURADO:{ status: HttpStatus.SERVICE_UNAVAILABLE, message: "Las notificaciones push no están configuradas." },
 });
 
 export const ErrorCode = Object.freeze(

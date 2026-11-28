@@ -77,6 +77,7 @@ const PROTECTED_ROUTES = [
     ["get", "/notificaciones"],
     ["post", "/notificaciones/leer-todas"],
     ["post", "/notificaciones/1/leer"],
+    ["post", "/notificaciones/1/eliminar-gasto"],
     ["get", "/notificaciones/pendientes"],
     ["post", "/notificaciones/pendientes/pagos/1/confirmar"],
     ["post", "/notificaciones/pendientes/pagos/1/rechazar"],
