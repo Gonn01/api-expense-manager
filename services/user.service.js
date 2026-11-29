@@ -1,9 +1,16 @@
 import bcrypt from "bcrypt";
+import { afterCommit, withTransaction } from "../db.js";
 import { AuthRateLimits } from "../utils/auth-rate-limits.js";
+import { MovementType } from "../utils/enums.js";
 import { customError, ErrorCode } from "../utils/errors.js";
+import { verifyFirebaseIdToken } from "../utils/firebase-token.js";
+import { normalizeEmail } from "../utils/normalize-email.js";
 import { signSessionToken } from "../utils/session-token.js";
-import { generatePushToken, isPushConfigured } from "../utils/push-notifications.js";
+import { generatePushToken, isPushConfigured, removePushUser } from "../utils/push-notifications.js";
 import { authorizePusherChannel, userChannel } from "../utils/pusher.js";
+import { detalleDesvinculacion } from "./entidades-financieras.service.js";
+
+export const REAUTH_MAX_AGE_SECONDS = 5 * 60;
 
 export class UserService {
     constructor({
@@ -11,11 +18,23 @@ export class UserService {
         rateLimitService,
         authorizeChannel = authorizePusherChannel,
         identity = null,
+        entidadesService = null,
+        movementsRepository = null,
+        verifyIdToken = verifyFirebaseIdToken,
+        removePushDevices = removePushUser,
+        runInTransaction = withTransaction,
+        now = () => Date.now(),
     }) {
         this.userRepository = userRepository;
         this.rateLimitService = rateLimitService;
         this.authorizeChannel = authorizeChannel;
         this.identity = identity;
+        this.entidadesService = entidadesService;
+        this.movementsRepository = movementsRepository;
+        this.verifyIdToken = verifyIdToken;
+        this.removePushDevices = removePushDevices;
+        this.tx = runInTransaction;
+        this.now = now;
     }
 
     get #usesFirebase() {
@@ -107,6 +126,70 @@ export class UserService {
         const rows = await this.userRepository.revokeSessions(userId);
         if (rows.length === 0) throw customError(ErrorCode.USUARIO_NOT_FOUND);
         return { revoked: true };
+    }
+
+    async #confirmGoogleIdentity(info, idToken) {
+        if (typeof idToken !== "string" || !idToken) {
+            throw customError(ErrorCode.REAUTENTICACION_REQUERIDA);
+        }
+        const identity = await this.verifyIdToken(idToken);
+        const sameAccount = info.firebase_user_id
+            ? identity.firebaseId === info.firebase_user_id
+            : identity.emailVerified && normalizeEmail(identity.email) === normalizeEmail(info.email);
+        const ageSeconds = this.now() / 1000 - Number(identity.authTime);
+        const recent = Number.isFinite(ageSeconds) && ageSeconds <= REAUTH_MAX_AGE_SECONDS;
+        if (!sameAccount || !recent) {
+            throw customError(ErrorCode.REAUTENTICACION_REQUERIDA);
+        }
+    }
+
+    async #confirmIdentity(userId, info, { password, idToken }) {
+        const hasPassword = Boolean(info.password) || (await this.#firebaseHasPassword(info));
+        if (hasPassword) {
+            await this.#checkCurrentPassword(userId, info, password);
+            return;
+        }
+        await this.#confirmGoogleIdentity(info, idToken);
+    }
+
+    async #unshareWithOthers(userId) {
+        const ajenos = await this.userRepository.detachSharesWithOthers(userId);
+        await this.movementsRepository.createGastoLogs(
+            ajenos.map((g) => ({ gastoId: g.id, movementType: MovementType.UNSHARED })),
+        );
+    }
+
+    async #unlinkFromOthers(account) {
+        const entidades = await this.userRepository.unlinkFromOthers(account.id);
+        const detalle = detalleDesvinculacion({ linked_user_name: account.name, linked_user_email: account.email });
+        for (const entidad of entidades.filter((e) => !e.deleted)) {
+            await this.movementsRepository.createEntidadLog(entidad.id, MovementType.UNLINK, detalle);
+        }
+    }
+
+    async deleteAccount(userId, credentials = {}) {
+        const info = await this.#passwordInfo(userId);
+        await this.#confirmIdentity(userId, info, credentials);
+
+        await this.tx(async () => {
+            const [account] = await this.userRepository.lockForDeletion(userId);
+            if (!account) throw customError(ErrorCode.USUARIO_NOT_FOUND);
+
+            const entidades = await this.userRepository.getActiveEntityIds(userId);
+            for (const entidad of entidades) {
+                await this.entidadesService.eliminar(entidad.id, userId);
+            }
+            await this.#unshareWithOthers(userId);
+            await this.#unlinkFromOthers(account);
+            await this.userRepository.deleteAccountData(userId);
+
+            if (this.#usesFirebase) {
+                await this.identity.deleteUser({ uid: account.firebase_user_id, email: account.email });
+            }
+            afterCommit(() => this.removePushDevices(userId));
+        });
+
+        return { deleted: true };
     }
 
     getPushToken(userId, requestedUserId) {

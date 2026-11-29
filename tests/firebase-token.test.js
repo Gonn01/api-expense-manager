@@ -10,6 +10,7 @@ describe("verifyFirebaseIdToken", () => {
                 email_verified: true,
                 name: "Juan",
                 picture: "https://avatar.url",
+                auth_time: 1764400000,
             }),
         };
 
@@ -19,6 +20,7 @@ describe("verifyFirebaseIdToken", () => {
             emailVerified: true,
             name: "Juan",
             avatar: "https://avatar.url",
+            authTime: 1764400000,
         });
     });
 

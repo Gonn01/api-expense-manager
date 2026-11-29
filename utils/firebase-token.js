@@ -22,6 +22,7 @@ export async function verifyFirebaseIdToken(idToken, auth = null) {
             emailVerified: decoded.email_verified === true,
             name: decoded.name ?? null,
             avatar: decoded.picture ?? null,
+            authTime: decoded.auth_time ?? null,
         };
     } catch (err) {
         if (isInvalidFirebaseTokenError(err)) {

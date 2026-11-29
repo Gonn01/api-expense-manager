@@ -18,6 +18,8 @@ vi.mock("../config/env.js", () => ({
 vi.mock("../db.js", () => ({
     executeQuery: vi.fn(),
     afterCommit: (fn) => fn(),
+    withTransaction: (fn) => fn(),
+    bestEffort: (fn) => fn(),
 }));
 
 const USER_ID = 7;
