@@ -12,6 +12,7 @@ app.use(cors({
         'https://web-plataformas-de-desarrollo.vercel.app',
         'https://web-plataformas-de-desarrollo-dev.vercel.app',
         'http://localhost:5173',
+        'https://www.expense-manager.app',
     ],
 }));
 app.use(express.json());
