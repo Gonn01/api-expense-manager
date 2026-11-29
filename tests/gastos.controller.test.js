@@ -209,8 +209,18 @@ describe("GastosController", () => {
 
             await controller.settleQuota(req, res);
 
-            expect(service.settleQuota).toHaveBeenCalledWith("10", 1, { direct: false });
+            expect(service.settleQuota).toHaveBeenCalledWith("10", 1, { direct: false, comment: undefined });
             expect(res.json).toHaveBeenCalledWith({ message: "Cuota pagada con éxito", data: mockResult });
+        });
+
+        it("pasa el comentario del pago al servicio", async () => {
+            const req = makeReq({ params: { id: "10" }, body: { direct: true, comment: "pagado en efectivo" } });
+            const res = makeRes();
+            service.settleQuota.mockResolvedValue({ id: 10 });
+
+            await controller.settleQuota(req, res);
+
+            expect(service.settleQuota).toHaveBeenCalledWith("10", 1, { direct: true, comment: "pagado en efectivo" });
         });
 
         it("responde 500 cuando el servicio lanza un error", async () => {
