@@ -171,8 +171,9 @@ export class GastosController {
             const { id } = req.params;
             const { userId } = req.session;
             const direct = req.body?.direct === true || req.body?.direct === "true";
+            const comment = req.body?.comment;
 
-            const updated = await this.gastosService.settleQuota(id, userId, { direct });
+            const updated = await this.gastosService.settleQuota(id, userId, { direct, comment });
 
             res.json({
                 message: "Cuota pagada con éxito",

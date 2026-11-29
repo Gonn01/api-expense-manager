@@ -68,7 +68,7 @@ export class PagosCompartidosService {
         return !copia.fixed_expense && (Number(copia.payed_quotas) || 0) >= Number(copia.number_of_quotas);
     }
 
-    async #registrarPagoEnCopia(copia, pend) {
+    async #registrarPagoEnCopia(copia, pend, comment = pend.comment ?? null) {
         if (!copia || this.#copiaSaldada(copia)) return null;
 
         const [mirror] = await this.movementsRepository.createGastoLog(
@@ -78,6 +78,7 @@ export class PagosCompartidosService {
             pend.payment_date,
             pend.created_by_user_id,
             DETALLE_PAGO_CONFIRMADO,
+            comment,
         );
         return mirror ?? null;
     }
@@ -106,6 +107,7 @@ export class PagosCompartidosService {
                 paymentDate: pend.payment_date,
                 createdByUserId: pend.created_by_user_id,
                 detail: DETALLE_PAGO_CONFIRMADO,
+                comment: pend.comment ?? null,
                 pairedMovementId: pend.id,
             });
         }
@@ -118,14 +120,14 @@ export class PagosCompartidosService {
         ]);
     }
 
-    async #confirmarPendiente(pend, copiaId, alCerrar = []) {
+    async #confirmarPendiente(pend, copiaId, alCerrar = [], comment = pend.comment ?? null) {
         const [[confirmed], [copia]] = await Promise.all([
             this.movementsRepository.confirmPendingPayment(pend.id),
             this.gastosRepository.getById(copiaId),
         ]);
         if (!confirmed) throw customError(ErrorCode.PAGO_PENDIENTE_NOT_FOUND);
 
-        const mirror = await this.#registrarPagoEnCopia(copia, pend);
+        const mirror = await this.#registrarPagoEnCopia(copia, pend, comment);
 
         await Promise.all([
             mirror && this.movementsRepository.setPairedMovement(pend.id, mirror.id),
@@ -158,8 +160,8 @@ export class PagosCompartidosService {
         });
     }
 
-    async confirmarDesdeCopia(pend, copiaId, userId) {
-        const result = await this.#confirmarPendiente(pend, copiaId);
+    async confirmarDesdeCopia(pend, copiaId, userId, comment = null) {
+        const result = await this.#confirmarPendiente(pend, copiaId, [], comment ?? pend.comment ?? null);
         await this.#notificar(pend.created_by_user_id, PusherEvent.PAGO_CONFIRMADO, pend.purchase_id, userId);
         return result;
     }

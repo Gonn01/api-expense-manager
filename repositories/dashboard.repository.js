@@ -1,7 +1,7 @@
 import { executeQuery } from "../db.js";
 
 export class DashboardRepository {
-  async getHomeData(userId) {
+  async getHomeData(userId, entityId = null) {
     return await executeQuery(`
       SELECT
               e.id,
@@ -60,7 +60,8 @@ export class DashboardRepository {
               AND g.status = 'ACTIVE'
             WHERE e.user_id = $1
               AND e.deleted = false
+              AND ($2::bigint IS NULL OR e.id = $2::bigint)
             GROUP BY e.id ORDER BY e.is_favorite DESC, e.created_at DESC;
-    `, [userId]);
+    `, [userId, entityId]);
   }
 }

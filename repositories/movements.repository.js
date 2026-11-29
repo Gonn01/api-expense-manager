@@ -13,7 +13,7 @@ export class MovementsRepository {
 
     async getMovementsByGasto(gastoId) {
         return await executeQuery(
-            `SELECT id, created_at, movement_type, amount, payment_date, detail,
+            `SELECT id, created_at, movement_type, amount, payment_date, detail, comment,
                     created_by_user_id, paired_movement_id,
                     reversal_requested_by_user_id, reversal_requested_at
              FROM purchases_movements
@@ -26,7 +26,7 @@ export class MovementsRepository {
     async getReceivedPayments(siblingId, userId, includePending) {
         return await executeQuery(
             `SELECT req.id, req.created_at, 'PAYMENT_RECEIVED' AS movement_type, req.amount, req.payment_date,
-                    NULL AS detail, req.created_by_user_id, resolved.paired_movement_id,
+                    NULL AS detail, req.comment, req.created_by_user_id, resolved.paired_movement_id,
                     NULL AS reversal_requested_by_user_id, NULL AS reversal_requested_at
              FROM purchases_movements req
              LEFT JOIN purchases_movements resolved
@@ -43,7 +43,7 @@ export class MovementsRepository {
     async getSharedSentEvent(purchaseId) {
         return await executeQuery(
             `SELECT -m.id AS id, m.created_at, 'SHARED_SENT' AS movement_type, NULL AS amount,
-                    NULL AS payment_date, NULL AS detail, fe.user_id AS created_by_user_id,
+                    NULL AS payment_date, NULL AS detail, NULL AS comment, fe.user_id AS created_by_user_id,
                     NULL AS paired_movement_id, NULL AS reversal_requested_by_user_id,
                     NULL AS reversal_requested_at
              FROM purchases copia
@@ -66,12 +66,12 @@ export class MovementsRepository {
         );
     }
 
-    async createGastoLog(gastoId, movementType, amount = null, paymentDate = null, createdByUserId = null, detail = null) {
+    async createGastoLog(gastoId, movementType, amount = null, paymentDate = null, createdByUserId = null, detail = null, comment = null) {
         return await executeQuery(
-            `INSERT INTO purchases_movements (created_at, purchase_id, movement_type, amount, payment_date, created_by_user_id, detail)
-             VALUES (NOW(), $1, $2, $3, $4, $5, $6)
+            `INSERT INTO purchases_movements (created_at, purchase_id, movement_type, amount, payment_date, created_by_user_id, detail, comment)
+             VALUES (NOW(), $1, $2, $3, $4, $5, $6, $7)
              RETURNING *`,
-            [gastoId, movementType, amount, paymentDate, createdByUserId, detail]
+            [gastoId, movementType, amount, paymentDate, createdByUserId, detail, comment]
         );
     }
 
@@ -79,7 +79,7 @@ export class MovementsRepository {
         if (!logs.length) return [];
         const values = [];
         const rows = logs.map((log, i) => {
-            const b = i * 7;
+            const b = i * 8;
             values.push(
                 log.gastoId,
                 log.movementType,
@@ -88,12 +88,13 @@ export class MovementsRepository {
                 log.createdByUserId ?? null,
                 log.detail ?? null,
                 log.pairedMovementId ?? null,
+                log.comment ?? null,
             );
-            return `(NOW(), $${b + 1}, $${b + 2}, $${b + 3}, $${b + 4}, $${b + 5}, $${b + 6}, $${b + 7})`;
+            return `(NOW(), $${b + 1}, $${b + 2}, $${b + 3}, $${b + 4}, $${b + 5}, $${b + 6}, $${b + 7}, $${b + 8})`;
         });
         return await executeQuery(
             `INSERT INTO purchases_movements
-                 (created_at, purchase_id, movement_type, amount, payment_date, created_by_user_id, detail, paired_movement_id)
+                 (created_at, purchase_id, movement_type, amount, payment_date, created_by_user_id, detail, paired_movement_id, comment)
              VALUES ${rows.join(", ")}
              RETURNING *`,
             values
@@ -102,7 +103,7 @@ export class MovementsRepository {
 
     async getPendingPaymentById(movementId) {
         return await executeQuery(
-            `SELECT id, purchase_id, movement_type, amount, payment_date, created_by_user_id
+            `SELECT id, purchase_id, movement_type, amount, payment_date, created_by_user_id, comment
              FROM purchases_movements
              WHERE id = $1 AND movement_type = 'PENDING_PAYMENT'`,
             [movementId]
@@ -141,9 +142,9 @@ export class MovementsRepository {
              requested AS (
                  INSERT INTO purchases_movements
                      (created_at, purchase_id, movement_type, amount, payment_date,
-                      created_by_user_id, detail, paired_movement_id)
+                      created_by_user_id, detail, comment, paired_movement_id)
                  SELECT created_at, purchase_id, 'PAYMENT_REQUESTED'::movement_type, amount, payment_date,
-                        created_by_user_id, detail, id
+                        created_by_user_id, detail, comment, id
                  FROM original
              )
              SELECT * FROM resolved`,
@@ -193,7 +194,7 @@ export class MovementsRepository {
         if (!unique.length) return [];
         const placeholders = unique.map((_, i) => `$${i + 1}`).join(", ");
         return await executeQuery(
-            `SELECT id, purchase_id, movement_type, amount, payment_date, created_by_user_id
+            `SELECT id, purchase_id, movement_type, amount, payment_date, created_by_user_id, comment
              FROM purchases_movements
              WHERE purchase_id IN (${placeholders}) AND movement_type = 'PENDING_PAYMENT'
              ORDER BY created_at ASC, id ASC`,

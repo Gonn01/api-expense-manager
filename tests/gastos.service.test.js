@@ -316,7 +316,7 @@ describe("GastosService", () => {
 
             expect(gastosRepository.getSharedSibling).toHaveBeenCalledWith(10, { includePendingApproval: true });
             expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(
-                10, "PENDING_PAYMENT", expect.anything(), expect.any(Date), OWNER,
+                10, "PENDING_PAYMENT", expect.anything(), expect.any(Date), OWNER, null, null,
             );
             expect(movementsRepository.createGastoLog).not.toHaveBeenCalledWith(
                 10, "PAYMENT", expect.anything(), expect.anything(),
@@ -369,7 +369,7 @@ describe("GastosService", () => {
             await service.settleQuota(10, OWNER, { direct: true });
 
             expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(
-                10, "PAYMENT", 100, expect.any(Date),
+                10, "PAYMENT", 100, expect.any(Date), null, null, null,
             );
         });
 
@@ -413,7 +413,57 @@ describe("GastosService", () => {
             await service.settleQuota(10, OWNER, { direct: true });
 
             expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(
-                10, "PAYMENT", 100, expect.any(Date),
+                10, "PAYMENT", 100, expect.any(Date), null, null, null,
+            );
+        });
+    });
+
+    describe("settleQuota: comentario del pago", () => {
+        it("pago directo: guarda el comentario sin los espacios de los extremos", async () => {
+            await service.settleQuota(10, OWNER, { direct: true, comment: "  transferencia del 5/12  " });
+
+            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(
+                10, "PAYMENT", 100, expect.any(Date), null, null, "transferencia del 5/12",
+            );
+        });
+
+        it("un comentario vacío se guarda como sin comentario", async () => {
+            await service.settleQuota(10, OWNER, { direct: true, comment: "   " });
+
+            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(
+                10, "PAYMENT", 100, expect.any(Date), null, null, null,
+            );
+        });
+
+        it("rechaza un comentario de más de 200 caracteres sin registrar el pago", async () => {
+            await expect(
+                service.settleQuota(10, OWNER, { direct: true, comment: "a".repeat(201) }),
+            ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "comment" } });
+            expect(movementsRepository.createGastoLog).not.toHaveBeenCalled();
+        });
+
+        it("rechaza un comentario que no es texto", async () => {
+            await expect(
+                service.settleQuota(10, OWNER, { direct: true, comment: 5 }),
+            ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "comment" } });
+        });
+
+        it("con sesión abierta no marca el gasto si llega un comentario", async () => {
+            settlementRepository.getOpenSession.mockResolvedValue({ id: 5 });
+
+            await expect(
+                service.settleQuota(10, OWNER, { comment: "pagado en efectivo" }),
+            ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "comment" } });
+            expect(settlementRepository.upsertItem).not.toHaveBeenCalled();
+        });
+
+        it("en un gasto compartido el comentario queda en el pago pendiente", async () => {
+            gastosRepository.getSharedSibling.mockResolvedValue([{ sibling_id: 20, counterparty_user_id: INTRUSO }]);
+
+            await service.settleQuota(10, OWNER, { direct: true, comment: "pagado en efectivo" });
+
+            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(
+                10, "PENDING_PAYMENT", 100, expect.any(Date), OWNER, null, "pagado en efectivo",
             );
         });
     });
@@ -570,7 +620,7 @@ describe("GastosService", () => {
 
                 await service.settleQuota(10, OWNER, { direct: true });
 
-                expect(pagosCompartidosService.confirmarDesdeCopia).toHaveBeenCalledWith(PEND, 10, OWNER);
+                expect(pagosCompartidosService.confirmarDesdeCopia).toHaveBeenCalledWith(PEND, 10, OWNER, null);
                 expect(movementsRepository.createGastoLog).not.toHaveBeenCalledWith(
                     10, "PENDING_PAYMENT", expect.anything(), expect.anything(), expect.anything(),
                 );

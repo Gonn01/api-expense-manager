@@ -102,6 +102,7 @@ describe("PagosCompartidosService", () => {
                 PEND.payment_date,
                 EMISOR,
                 expect.any(String),
+                null,
             );
             expect(movementsRepository.setPairedMovement).toHaveBeenCalledWith(PEND.id, 60);
             expect(movementsRepository.setPairedMovement).toHaveBeenCalledWith(60, PEND.id);
@@ -167,6 +168,38 @@ describe("PagosCompartidosService", () => {
         });
     });
 
+    describe("comentario del pago", () => {
+        it("al confirmar, el pago de la copia lleva el comentario de quien pagó", async () => {
+            movementsRepository.getPendingPaymentById.mockResolvedValue([{ ...PEND, comment: "transferencia del 5/12" }]);
+
+            await service.confirmar(PEND.id, RECEPTOR);
+
+            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(
+                COPIA.id,
+                "PAYMENT",
+                COPIA.amount_per_quota,
+                PEND.payment_date,
+                EMISOR,
+                expect.any(String),
+                "transferencia del 5/12",
+            );
+        });
+
+        it("si un pago directo confirma el pendiente del otro, la copia lleva el comentario de quien paga", async () => {
+            await service.confirmarDesdeCopia({ ...PEND, comment: "del otro" }, COPIA.id, RECEPTOR, "pagado en efectivo");
+
+            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(
+                COPIA.id,
+                "PAYMENT",
+                COPIA.amount_per_quota,
+                PEND.payment_date,
+                EMISOR,
+                expect.any(String),
+                "pagado en efectivo",
+            );
+        });
+    });
+
     describe("cerrarCompartido", () => {
         it("confirma los pagos pendientes de la otra persona y le avisa que ya no es compartido", async () => {
             const result = await service.cerrarCompartido(COPIA.id, RECEPTOR);
@@ -180,6 +213,7 @@ describe("PagosCompartidosService", () => {
                     paymentDate: PEND.payment_date,
                     createdByUserId: EMISOR,
                     detail: expect.any(String),
+                    comment: null,
                     pairedMovementId: PEND.id,
                 },
             ]);
