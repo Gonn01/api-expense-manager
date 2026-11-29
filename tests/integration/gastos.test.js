@@ -163,19 +163,22 @@ describe("pertenencia", () => {
 });
 
 describe("entidad de pago", () => {
-    it("crea un gasto espejo del tipo opuesto y los enlaza", async () => {
+    it("crea en la entidad de pago un gasto independiente del tipo opuesto", async () => {
         const pago = await createEntity(ana, "Billetera");
 
         const gasto = await createExpense(ana, entity, { payment_entity_id: pago });
 
-        const rows = await executeQuery(
-            "SELECT id, type, linked_purchase_id, financial_entity_id FROM purchases ORDER BY id",
-        );
+        const rows = await executeQuery("SELECT id, type, financial_entity_id FROM purchases ORDER BY id");
         expect(rows).toHaveLength(2);
+        expect(Number(rows[0].id)).toBe(gasto);
         expect(rows[0]).toMatchObject({ type: "EGRESO" });
         expect(rows[1]).toMatchObject({ type: "INGRESO" });
-        expect(Number(rows[0].linked_purchase_id)).toBe(Number(rows[1].id));
-        expect(Number(rows[1].linked_purchase_id)).toBe(gasto);
+        expect(Number(rows[1].financial_entity_id)).toBe(Number(pago));
+
+        const edit = await ana.put(`/gastos/${gasto}`, { name: "Solo este" });
+        expect(edit.status).toBe(200);
+        const [otro] = await executeQuery("SELECT name FROM purchases WHERE id = $1", [rows[1].id]);
+        expect(otro.name).not.toBe("Solo este");
     });
 
     it("si la entidad de pago es ajena no crea nada", async () => {

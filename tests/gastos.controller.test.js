@@ -153,14 +153,14 @@ describe("GastosController", () => {
 
     describe("update", () => {
         it("responde con el gasto actualizado", async () => {
-            const req = makeReq({ params: { id: "10" }, body: { name: "Netflix Premium", amount: 20000, image_url: null, fixed_expense: false, type: 0, category_ids: [1], payed_quotas: 0, apply_to_linked: true } });
+            const req = makeReq({ params: { id: "10" }, body: { name: "Netflix Premium", amount: 20000, image_url: null, fixed_expense: false, type: 0, category_ids: [1], payed_quotas: 0 } });
             const res = makeRes();
             const mockUpdated = { id: 10, name: "Netflix Premium", amount: 20000 };
             service.update.mockResolvedValue(mockUpdated);
 
             await controller.update(req, res);
 
-            expect(service.update).toHaveBeenCalledWith("10", 1, expect.objectContaining({ name: "Netflix Premium", amount: 20000, image_url: null, fixed_expense: false, type: 0, category_ids: [1], payed_quotas: 0, apply_to_linked: true }));
+            expect(service.update).toHaveBeenCalledWith("10", 1, expect.objectContaining({ name: "Netflix Premium", amount: 20000, image_url: null, fixed_expense: false, type: 0, category_ids: [1], payed_quotas: 0 }));
             expect(res.json).toHaveBeenCalledWith({ message: "Gasto actualizado", data: mockUpdated });
         });
 
@@ -184,7 +184,7 @@ describe("GastosController", () => {
 
             await controller.delete(req, res);
 
-            expect(service.delete).toHaveBeenCalledWith("10", 1, false);
+            expect(service.delete).toHaveBeenCalledWith("10", 1);
             expect(res.json).toHaveBeenCalledWith({ message: "Gasto eliminado correctamente", data: "10" });
         });
 

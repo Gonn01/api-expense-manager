@@ -207,7 +207,6 @@ export class EntidadesFinancierasService {
       const [[deleted]] = await Promise.all([
         this.entidadesFinancierasRepository.delete(id, userId),
         this.gastosRepository.deleteByEntidad(id),
-        this.gastosRepository.unlinkMany(ids),
         this.movementsRepository.createGastoLogs(
           ids.map((gastoId) => ({ gastoId, movementType: MovementType.DELETE })),
         ),

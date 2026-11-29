@@ -56,9 +56,8 @@ export class CompartidosController {
         try {
             const { id } = req.params;
             const { userId } = req.session;
-            const { delete_linked } = req.body ?? {};
 
-            const data = await this.compartidosService.descartar(id, userId, delete_linked);
+            const data = await this.compartidosService.descartar(id, userId);
             res.json({ message: "Gasto descartado", data });
         } catch (err) {
             return handleError(res, err);
