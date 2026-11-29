@@ -75,13 +75,13 @@ export class GastosController {
             const { id } = req.params;
             const {
                 name, amount, image_url, fixed_expense, type, category_ids, payed_quotas,
-                number_of_quotas, currency_type, financial_entity_id, apply_to_linked,
+                number_of_quotas, currency_type, financial_entity_id,
             } = req.body ?? {};
             const { userId } = req.session;
 
             const response = await this.gastosService.update(id, userId, {
                 name, amount, image_url, fixed_expense, type, category_ids, payed_quotas,
-                number_of_quotas, currency_type, financial_entity_id, apply_to_linked,
+                number_of_quotas, currency_type, financial_entity_id,
             });
 
             res.json({
@@ -97,10 +97,7 @@ export class GastosController {
         try {
             const { id } = req.params;
             const { userId } = req.session;
-            const deleteLinked = req.body?.delete_linked ?? req.query?.delete_linked;
-            const shouldDeleteLinked = deleteLinked === true || deleteLinked === "true";
-
-            await this.gastosService.delete(id, userId, shouldDeleteLinked);
+            await this.gastosService.delete(id, userId);
 
             res.json({
                 message: "Gasto eliminado correctamente",

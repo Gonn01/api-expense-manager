@@ -276,47 +276,22 @@ export class CompartidosService {
         });
     }
 
-    async descartar(gastoId, userId, deleteLinked) {
+    async descartar(gastoId, userId) {
         return this.tx(async () => {
             const { original, copy } = await this.#rechazadoDelEmisor(gastoId, userId);
-
-            const linkedId = original.linked_purchase_id;
-            const [mirror] = linkedId ? await this.gastosRepository.getById(linkedId) : [];
-            if (mirror && typeof deleteLinked !== "boolean") {
-                throw customError(ErrorCode.VALIDATION_ERROR, {
-                    message: "Elegí si conservar o eliminar el movimiento vinculado.",
-                    details: { field: "delete_linked" },
-                });
-            }
-            const eliminarEspejo = Boolean(mirror) && deleteLinked === true;
             const [actor] = await this.gastosRepository.getUserName(userId);
             const aviso = { actorId: userId, actorName: actor?.name ?? null };
-
-            if (eliminarEspejo) await this.pagosCompartidosService?.cerrarCompartido(mirror.id, userId);
 
             await Promise.all([
                 this.gastosRepository.delete(original.id),
                 this.movementsRepository.createGastoLog(original.id, MovementType.DELETE),
-                linkedId ? this.gastosRepository.unlink(original.id) : null,
-                eliminarEspejo ? this.gastosRepository.delete(mirror.id) : null,
-                eliminarEspejo ? this.movementsRepository.createGastoLog(mirror.id, MovementType.DELETE) : null,
                 triggerCompartidos(copy.receiver_user_id, PusherEvent.COMPARTIDO_DESCARTADO, { gastoId: copy.id, ...aviso }),
                 triggerCompartidos(userId, PusherEvent.COMPARTIDO_DESCARTADO, { gastoId: original.id, ...aviso }),
             ]);
 
-            if (eliminarEspejo && this.settlementRepository) {
-                const session = await this.settlementRepository.getOpenSession(userId);
-                if (session) await this.settlementRepository.removeItems(session.id, [mirror.id]);
-            }
-
             await this.#logBaja(original.financial_entity_id, original.name);
-            if (eliminarEspejo) await this.#logBaja(mirror.financial_entity_id, mirror.name);
 
-            return {
-                id: original.id,
-                mirror_id: mirror?.id ?? null,
-                mirror_deleted: eliminarEspejo,
-            };
+            return { id: original.id };
         });
     }
 

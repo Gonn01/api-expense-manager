@@ -40,6 +40,7 @@ vi.mock("../utils/logs_custom.js", () => ({
 const { default: routesIndex } = await import("../routes/index.js");
 
 const PROTECTED_ROUTES = [
+    ["delete", "/user"],
     ["put", "/user/preferred-currency"],
     ["put", "/user/sueldo"],
     ["get", "/user/password-status"],

@@ -134,6 +134,17 @@ export class FirebaseIdentity {
         });
     }
 
+    async deleteUser({ uid, email }) {
+        const existing = await this.#findUser({ uid, email });
+        if (!existing) return false;
+        try {
+            await this.adminAuth().deleteUser(existing.uid);
+        } catch (err) {
+            if (!isAdminError(err, "auth/user-not-found")) throw err;
+        }
+        return true;
+    }
+
     async ensureRecoverableUser({ uid, email, name }) {
         const auth = this.adminAuth();
         const existing = await this.#findUser({ uid, email });

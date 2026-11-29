@@ -5,6 +5,7 @@ const router = express.Router();
 
 const userController = makeUserController();
 
+router.delete("/", userController.deleteAccount);
 router.put("/preferred-currency", userController.updatePreferredCurrency);
 router.put("/sueldo", userController.updateSueldo);
 router.get("/password-status", userController.getPasswordStatus);

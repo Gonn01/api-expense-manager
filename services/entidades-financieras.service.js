@@ -4,7 +4,7 @@ import { logRed } from "../utils/logs_custom.js";
 import { triggerCompartidos } from "../utils/pusher.js";
 import { withTransaction, bestEffort } from "../db.js";
 
-const detalleDesvinculacion = ({ linked_user_name: name, linked_user_email: email }) =>
+export const detalleDesvinculacion =({ linked_user_name: name, linked_user_email: email }) =>
   `Desvinculada de ${name && email ? `${name} (${email})` : (name ?? email ?? "un usuario")}`;
 
 export class EntidadesFinancierasService {
@@ -207,7 +207,6 @@ export class EntidadesFinancierasService {
       const [[deleted]] = await Promise.all([
         this.entidadesFinancierasRepository.delete(id, userId),
         this.gastosRepository.deleteByEntidad(id),
-        this.gastosRepository.unlinkMany(ids),
         this.movementsRepository.createGastoLogs(
           ids.map((gastoId) => ({ gastoId, movementType: MovementType.DELETE })),
         ),

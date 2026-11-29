@@ -18,7 +18,6 @@ function makeGasto(overrides = {}) {
         image_url: "img.png",
         financial_entity_id: 7,
         receiver_user_id: null,
-        linked_purchase_id: null,
         fixed_expense: false,
         number_of_quotas: 3,
         payed_quotas: 1,
@@ -55,7 +54,6 @@ describe("GastosService", () => {
             update: vi.fn(async () => [gasto]),
             delete: vi.fn(async () => [{ id: gasto.id }]),
             restore: vi.fn(async () => [{ id: gasto.id }]),
-            unlink: vi.fn(),
             setPostponed: vi.fn(async () => [gasto]),
             setFavorite: vi.fn(async () => [gasto]),
             getSharedSibling: vi.fn(async () => []),
@@ -685,24 +683,8 @@ describe("GastosService", () => {
             expect(pagosCompartidosService.cerrarCompartido).toHaveBeenCalledWith(10, OWNER, { ofrecerEliminar: true });
             expect(pagosCompartidosService.cerrarCompartido.mock.invocationCallOrder[0])
                 .toBeLessThan(gastosRepository.delete.mock.invocationCallOrder[0]);
-        });
-
-        it("también cierra el compartido del espejo cuando se elimina", async () => {
-            gasto = makeGasto({ linked_purchase_id: 12, linked_financial_entity_id: 8 });
-            const pagosCompartidosService = { cerrarCompartido: vi.fn() };
-            service = new GastosService({
-                gastosRepository,
-                movementsRepository,
-                entidadesFinancierasRepository,
-                categoriasRepository,
-                settlementRepository,
-                pagosCompartidosService,
-                runInTransaction: (fn) => fn(),
-            });
-
-            await service.delete(10, OWNER, true);
-
-            expect(pagosCompartidosService.cerrarCompartido).toHaveBeenCalledWith(12, OWNER, { ofrecerEliminar: true });
+            expect(pagosCompartidosService.cerrarCompartido).toHaveBeenCalledTimes(1);
+            expect(gastosRepository.delete).toHaveBeenCalledTimes(1);
         });
     });
 
@@ -1313,39 +1295,11 @@ describe("GastosService", () => {
             expect(edited[5]).toContain("Frecuencia: Pago único → Fijo");
         });
 
-        describe("con apply_to_linked", () => {
-            let mirror;
-            beforeEach(() => {
-                mirror = makeGasto({ id: 20, financial_entity_id: 9, type: "INGRESO", linked_purchase_id: 10 });
-                gasto = makeGasto({ linked_purchase_id: 20, linked_financial_entity_id: 9 });
-                gastosRepository.getById.mockImplementation(async (id) => [Number(id) === 20 ? mirror : gasto]);
-            });
+        it("solo modifica el gasto editado", async () => {
+            await service.update(10, OWNER, { name: "Compartido", amount: 600 });
 
-            it("aplica los cambios al espejo con el tipo opuesto y en su entidad", async () => {
-                await service.update(10, OWNER, { name: "Compartido", amount: 600, apply_to_linked: true });
-
-                expect(gastosRepository.update).toHaveBeenCalledWith(20, expect.objectContaining({
-                    name: "Compartido",
-                    amount: 600,
-                    type: "INGRESO",
-                    financial_entity_id: 9,
-                }));
-                const editedIds = movementsRepository.createGastoLog.mock.calls
-                    .filter(([, type]) => type === "EDITED")
-                    .map(([id]) => id);
-                expect(editedIds).toEqual([10, 20]);
-            });
-
-            it("respeta los bloqueos del espejo", async () => {
-                gasto = makeGasto({ payed_quotas: 0, linked_purchase_id: 20, linked_financial_entity_id: 9 });
-
-                await expect(
-                    service.update(10, OWNER, { currency_type: "USD", apply_to_linked: true }),
-                ).rejects.toMatchObject({
-                    code: "GASTO_CAMPO_NO_EDITABLE",
-                    message: expect.stringContaining("Movimiento vinculado"),
-                });
-            });
+            expect(gastosRepository.update).toHaveBeenCalledTimes(1);
+            expect(gastosRepository.update).toHaveBeenCalledWith(10, expect.objectContaining({ name: "Compartido" }));
         });
     });
 });

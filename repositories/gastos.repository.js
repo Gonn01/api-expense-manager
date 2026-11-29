@@ -10,17 +10,11 @@ const CALCULATED_FIELDS = `
   (SELECT MAX(payment_date) FROM purchases_movements WHERE purchase_id = p.id AND movement_type = 'PAYMENT') AS last_payment_date,
   CASE WHEN p.fixed_expense = false AND (SELECT COUNT(*) FROM purchases_movements WHERE purchase_id = p.id AND movement_type = 'PAYMENT') >= p.number_of_quotas
        THEN (SELECT MAX(payment_date) FROM purchases_movements WHERE purchase_id = p.id AND movement_type = 'PAYMENT')
-       ELSE NULL END AS finalization_date,
-  (SELECT lnk.financial_entity_id FROM purchases lnk WHERE lnk.id = p.linked_purchase_id) AS linked_financial_entity_id,
-  (SELECT lnk.name FROM purchases lnk WHERE lnk.id = p.linked_purchase_id) AS linked_name,
-  (SELECT lnk.type FROM purchases lnk WHERE lnk.id = p.linked_purchase_id) AS linked_type
+       ELSE NULL END AS finalization_date
 `;
 
 export async function ensureGastosSchema() {
   const steps = [
-    ["purchases.linked_purchase_id", `
-      ALTER TABLE purchases ADD COLUMN IF NOT EXISTS linked_purchase_id INTEGER
-    `],
     ["purchases_movements.created_by_user_id", `
       ALTER TABLE purchases_movements ADD COLUMN IF NOT EXISTS created_by_user_id INTEGER
     `],
@@ -321,33 +315,6 @@ export class GastosRepository {
     );
   }
 
-  async unlinkMany(ids) {
-    if (!ids.length) return [];
-    const placeholders = ids.map((_, i) => `$${i + 1}`).join(", ");
-    return await executeQuery(
-      `UPDATE purchases SET linked_purchase_id = NULL
-       WHERE id IN (${placeholders}) OR linked_purchase_id IN (${placeholders})`,
-      ids
-    );
-  }
-
-  async linkPurchases(aId, bId) {
-    return await executeQuery(
-      `UPDATE purchases
-       SET linked_purchase_id = CASE id WHEN $1 THEN $2 WHEN $2 THEN $1 END
-       WHERE id IN ($1, $2)`,
-      [aId, bId]
-    );
-  }
-
-  async unlink(id) {
-    return await executeQuery(
-      `UPDATE purchases SET linked_purchase_id = NULL
-       WHERE id = $1 OR linked_purchase_id = $1`,
-      [id]
-    );
-  }
-
   async create({
     financial_entity_id,
     name,
@@ -360,7 +327,6 @@ export class GastosRepository {
     status = ExpenseStatus.ACTIVE,
     shared_from_id = null,
     receiver_user_id = null,
-    linked_purchase_id = null,
     is_postponed = false,
   }) {
     const dbType = type && Object.values(ExpenseType).includes(String(type).toUpperCase())
@@ -374,9 +340,9 @@ export class GastosRepository {
       `INSERT INTO purchases (
         financial_entity_id, name, amount, number_of_quotas,
         currency_type, fixed_expense, deleted, image_url, created_at, type,
-        status, shared_from_id, receiver_user_id, linked_purchase_id, is_postponed
+        status, shared_from_id, receiver_user_id, is_postponed
       )
-      VALUES ($1,$2,$3,$4,$5,$6,false,$7,now(),$8,$9,$10,$11,$12,$13)
+      VALUES ($1,$2,$3,$4,$5,$6,false,$7,now(),$8,$9,$10,$11,$12)
       RETURNING *,
           0::int AS payed_quotas,
           CASE WHEN $4 > 0 THEN $3::numeric / $4 ELSE $3 END AS amount_per_quota,
@@ -394,7 +360,6 @@ export class GastosRepository {
         status,
         shared_from_id,
         receiver_user_id,
-        linked_purchase_id,
         Boolean(is_postponed),
       ]
     );
@@ -740,19 +705,12 @@ export class GastosRepository {
           u_receiver.id AS receiver_id,
           u_receiver.name AS receiver_name,
           u_receiver.email AS receiver_email,
-          (fe.linked_user_id IS NOT DISTINCT FROM copy.receiver_user_id) AS can_retry,
-          mirror.id AS mirror_id,
-          fe_mirror.name AS mirror_entity_name,
-          CASE WHEN mirror.id IS NULL THEN 0 ELSE
-            (SELECT COUNT(*) FROM purchases_movements WHERE purchase_id = mirror.id AND movement_type = 'PAYMENT')::int
-          END AS mirror_payed_quotas
+          (fe.linked_user_id IS NOT DISTINCT FROM copy.receiver_user_id) AS can_retry
        FROM purchases p
        JOIN financial_entities fe ON fe.id = p.financial_entity_id AND fe.user_id = $1
        JOIN purchases copy ON copy.shared_from_id = p.id AND copy.deleted = false
        LEFT JOIN financial_entities fe_copy ON fe_copy.id = copy.financial_entity_id
        JOIN users u_receiver ON u_receiver.id = copy.receiver_user_id
-       LEFT JOIN purchases mirror ON mirror.id = p.linked_purchase_id AND mirror.deleted = false
-       LEFT JOIN financial_entities fe_mirror ON fe_mirror.id = mirror.financial_entity_id
        WHERE p.deleted = false AND p.status IN ('PENDING_APPROVAL', 'REJECTED')
          AND copy.status IN ('PENDING_APPROVAL', 'REJECTED')
        ORDER BY p.created_at DESC`,

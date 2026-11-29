@@ -21,6 +21,15 @@ const getClient = () => {
 
 export const generatePushToken = (userId) => getClient().generateToken(String(userId));
 
+export async function removePushUser(userId) {
+    if (!isPushConfigured()) return;
+    try {
+        await getClient().deleteUser(String(userId));
+    } catch (err) {
+        console.error("Push delete user error:", err.message);
+    }
+}
+
 const pushLanguageOf = async (userId) => {
     try {
         const [row] = await userRepository.getPushLanguage(userId);

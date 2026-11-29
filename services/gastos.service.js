@@ -429,37 +429,20 @@ export class GastosService {
         return computeEditLocks(gasto, context);
     }
 
-    async #editLocks(gasto, userId) {
-        return this.#computeEditLocks(gasto, await this.#editLockContext(gasto, userId));
-    }
-
     async update(id, userId, input = {}) {
         return this.tx(async () => {
-            const [unlocked] = await this.#getOwnedWithOwner(id, userId);
-            await this.gastosRepository.lockPurchases([id, unlocked.linked_purchase_id]);
+            await this.#getOwnedWithOwner(id, userId);
+            await this.gastosRepository.lockPurchases([id]);
             const [current] = await this.#getOwnedWithOwner(id, userId);
             const base = this.#normalizarUpdate({}, current);
             const next = this.#normalizarUpdate(input, current);
-            const linkedId = current.linked_purchase_id;
-            const applyToLinked = Boolean(input.apply_to_linked) && Boolean(linkedId);
 
-            const [lockContext, mirrorRows, currentCategories] = await Promise.all([
+            const [lockContext, currentCategories] = await Promise.all([
                 this.#editLockContext(current, userId),
-                applyToLinked ? this.gastosRepository.getById(linkedId) : [],
                 next.category_ids ? this.categoriasRepository.getCategoriasByGasto(id) : [],
             ]);
-            const [mirror] = mirrorRows;
 
             const locks = this.#computeEditLocks(current, lockContext);
-            let mirrorNameLock = null;
-            if (mirror) {
-                const mirrorLocks = await this.#editLocks(mirror, userId);
-                mirrorNameLock = mirrorLocks.name ?? null;
-                for (const [field, reason] of Object.entries(mirrorLocks)) {
-                    if (field === "financial_entity_id") continue;
-                    if (!locks[field]) locks[field] = `Movimiento vinculado: ${reason}`;
-                }
-            }
 
             const paid = Number(current.payed_quotas) || 0;
             const pending = Number(current.pending_quotas) || 0;
@@ -485,13 +468,6 @@ export class GastosService {
                 }
             }
 
-            if (mirrorNameLock && mirror.name.trim() !== next.name.trim()) {
-                throw customError(ErrorCode.GASTO_CAMPO_NO_EDITABLE, {
-                    message: `Movimiento vinculado: ${mirrorNameLock}`,
-                    details: { field: "name" },
-                });
-            }
-
             if (!next.fixed_expense && next.number_of_quotas < paid + pending) {
                 throw customError(ErrorCode.VALIDATION_ERROR, {
                     message: "La cantidad de cuotas no puede ser menor que las cuotas ya pagadas o pendientes.",
@@ -511,11 +487,6 @@ export class GastosService {
                 if (entidadNueva.linked_user_id || entidadActual?.linked_user_id) {
                     throw customError(ErrorCode.GASTO_ENTIDAD_NO_EDITABLE, {
                         message: "Un gasto no se puede mover desde o hacia una entidad compartida con otro usuario.",
-                    });
-                }
-                if (linkedId && String(next.financial_entity_id) === String(current.linked_financial_entity_id)) {
-                    throw customError(ErrorCode.GASTO_ENTIDAD_NO_EDITABLE, {
-                        message: "El gasto no se puede mover a la entidad de su movimiento vinculado.",
                     });
                 }
             }
@@ -583,46 +554,16 @@ export class GastosService {
                 );
             }
 
-            if (mirror) {
-                const oppositeType = next.type === ExpenseType.INGRESO
-                    ? ExpenseType.EGRESO
-                    : ExpenseType.INGRESO;
-                await this.gastosRepository.update(linkedId, {
-                    ...next,
-                    type: oppositeType,
-                    financial_entity_id: mirror.financial_entity_id,
-                });
-                if (changes.length) {
-                    await this.movementsRepository.createGastoLog(
-                        linkedId, MovementType.EDITED, null, null, null, editDetail,
-                    );
-                }
-                if (next.category_ids) {
-                    await this.categoriasRepository.setCategoriasForGasto(linkedId, next.category_ids);
-                }
-                if (mirror.name !== next.name) {
-                    await this.#logEntidad(
-                        mirror.financial_entity_id,
-                        MovementType.EDITED,
-                        `Gasto renombrado: "${mirror.name}" → "${next.name}"`,
-                    );
-                }
-            }
-
             return await this.#detalle(id, userId, { marked: lockContext.marked });
         });
     }
 
-    async delete(id, userId, delete_linked = false) {
+    async delete(id, userId) {
         return this.tx(async () => {
             const current = await this.#getOwned(id, userId);
-            const linkedId = current[0].linked_purchase_id;
 
             if (this.pagosCompartidosService) {
                 await this.pagosCompartidosService.cerrarCompartido(id, userId, { ofrecerEliminar: true });
-                if (linkedId && delete_linked) {
-                    await this.pagosCompartidosService.cerrarCompartido(linkedId, userId, { ofrecerEliminar: true });
-                }
             }
 
             const row = await this.gastosRepository.delete(id);
@@ -637,20 +578,6 @@ export class GastosService {
                 MovementType.DELETE,
                 `Gasto eliminado: "${current[0].name}"`,
             );
-
-            if (linkedId) {
-                if (delete_linked) {
-                    await this.gastosRepository.delete(linkedId);
-                    await this.movementsRepository.createGastoLog(linkedId, MovementType.DELETE);
-                    await this.#logEntidad(
-                        current[0].linked_financial_entity_id,
-                        MovementType.DELETE,
-                        `Gasto eliminado: "${current[0].linked_name ?? current[0].name}"`,
-                    );
-                } else {
-                    await this.gastosRepository.unlink(id);
-                }
-            }
 
             return row[0];
         });
@@ -758,7 +685,6 @@ export class GastosService {
         status,
         payed_quotas = 0,
         category_ids = [],
-        linked_purchase_id = null,
         is_postponed = false,
         paidAsPendingBy = null,
     }) {
@@ -772,7 +698,6 @@ export class GastosService {
             image_url,
             type,
             status,
-            linked_purchase_id,
             is_postponed,
         });
 
@@ -903,7 +828,7 @@ export class GastosService {
                     ? ExpenseType.EGRESO
                     : ExpenseType.INGRESO;
 
-                const mirror = await this.#crearCompraConLogs({
+                const [paymentExpense] = await this.#crearCompraConLogs({
                     financial_entity_id: payment_entity_id,
                     name,
                     amount,
@@ -915,28 +840,14 @@ export class GastosService {
                     status: ExpenseStatus.ACTIVE,
                     payed_quotas,
                     category_ids,
-                    linked_purchase_id: gastoId,
                 });
 
-                await this.gastosRepository.linkPurchases(gastoId, mirror[0].id);
-                Object.assign(rows[0], {
-                    linked_purchase_id: mirror[0].id,
-                    linked_financial_entity_id: payment_entity_id,
-                    linked_name: name,
-                    linked_type: oppositeType,
-                    mirror: {
-                        ...mirror[0],
-                        linked_purchase_id: gastoId,
-                        linked_financial_entity_id: financial_entity_id,
-                        linked_name: name,
-                        linked_type: type,
-                    },
-                });
+                rows[0].payment_expense = paymentExpense;
 
                 entidadLogs.push([
                     payment_entity_id,
                     MovementType.PURCHASE_CREATED,
-                    `Gasto espejo creado: "${name}"`,
+                    `Gasto creado: "${name}"`,
                 ]);
             }
 

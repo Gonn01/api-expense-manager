@@ -103,6 +103,16 @@ export class UserController {
         }
     };
 
+    deleteAccount = async (req, res) => {
+        try {
+            const { password, id_token: idToken } = req.body ?? {};
+            const result = await this.userService.deleteAccount(req.session.userId, { password, idToken });
+            return res.json({ message: "Cuenta eliminada", data: result });
+        } catch (err) {
+            return handleError(res, err);
+        }
+    };
+
     getPushToken = (req, res) => {
         try {
             const token = this.userService.getPushToken(req.session.userId, req.query.user_id);

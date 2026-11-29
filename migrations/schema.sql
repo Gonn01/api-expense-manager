@@ -272,7 +272,6 @@ CREATE TABLE public.purchases (
     status text DEFAULT 'ACTIVE'::text NOT NULL,
     shared_from_id bigint,
     receiver_user_id bigint,
-    linked_purchase_id integer,
     is_postponed boolean DEFAULT false NOT NULL,
     is_favorite boolean DEFAULT false NOT NULL,
     deleted_with_entity boolean DEFAULT false NOT NULL

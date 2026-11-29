@@ -32,7 +32,6 @@ describe("EntidadesFinancierasService: eliminar y restaurar en cascada", () => {
             getIdsByEntidad: vi.fn(async () => [{ id: 10 }, { id: 11 }]),
             deleteByEntidad: vi.fn(async () => [{ id: 10 }, { id: 11 }]),
             restoreByEntidad: vi.fn(async () => [{ id: 10 }]),
-            unlinkMany: vi.fn(async () => []),
             detachShares: vi.fn(async () => []),
             getByIds: vi.fn(async (ids) => ids.map((id) => ({ id, financial_entity_id: 500 }))),
         };
@@ -61,7 +60,6 @@ describe("EntidadesFinancierasService: eliminar y restaurar en cascada", () => {
         expect(gastosRepository.deleteByEntidad).toHaveBeenCalledWith(ENTIDAD);
         expect(pagosCompartidosService.cerrarCompartidos).toHaveBeenCalledTimes(1);
         expect(pagosCompartidosService.cerrarCompartidos).toHaveBeenCalledWith([10, 11], USER, { notificar: false });
-        expect(gastosRepository.unlinkMany).toHaveBeenCalledWith([10, 11]);
         expect(movementsRepository.createGastoLogs).toHaveBeenCalledWith([
             { gastoId: 10, movementType: "DELETE" },
             { gastoId: 11, movementType: "DELETE" },
