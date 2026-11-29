@@ -29,6 +29,8 @@ repositories/<recurso>.repository.js    SQL crudo con executeQuery (db.js)
 
 Grupos: `/health`, `/auth`, `/user`, `/entidades-financieras`, `/dashboard`, `/gastos`, `/categorias`, `/notificaciones` (con las acciones compartidas en `/notificaciones/pendientes`), `/settlement`.
 
+`GET /dashboard` acepta `entity_id` opcional (entero positivo; si no lo es, 400 `VALIDATION_ERROR`): con él, `DashboardRepository.getHomeData` devuelve solo esa entidad del usuario, en el mismo formato. Los clientes lo piden cuando les aprueban un gasto compartido, con el `entityId` del aviso `compartido.aprobado`, para no volver a pedir todo el dashboard.
+
 `GET /api/health` hace un `SELECT 1` contra la base y responde 200 con `{ status, database, uptime, timestamp }`, o 503 si la base no responde. Sirve para comprobar que la API está levantada.
 
 `verifyToken` valida `Authorization: Bearer <jwt>` con `JWT_SECRET`, compara `tokenVersion` con `users.token_version` y deja el payload en `req.session` (al menos `userId`). Cambiar o descartar la contraseña y `POST /user/sessions/revoke` incrementan esa versión. Antes de validar credenciales, reenviar la verificación o pedir la recuperación, `AuthRateLimitService` consume contadores atómicos de `auth_rate_limits` con las reglas de `utils/auth-rate-limits.js` y responde 429 `DEMASIADOS_INTENTOS` al superarlos. Responde **401** si falta el token, es inválido o venció: es la señal con la que los clientes cierran la sesión. El **403** queda para un usuario autenticado sin permiso sobre el recurso (`NO_AUTORIZADO`); no devolver 401 por eso, porque deslogearía al usuario.

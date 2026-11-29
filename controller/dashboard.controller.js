@@ -1,4 +1,4 @@
-import { handleError } from "../utils/errors.js";
+import { handleError, badRequest } from "../utils/errors.js";
 
 export class DashboardController {
   constructor(dashboardService) {
@@ -8,8 +8,15 @@ export class DashboardController {
   home = async (req, res) => {
     try {
       const { userId } = req.session;
+      const entityId = req.query?.entity_id;
+      if (entityId !== undefined && !/^\d+$/.test(String(entityId))) {
+        return badRequest(res, "entity_id debe ser un entero positivo");
+      }
 
-      const response = await this.dashboardService.getHomeData(userId);
+      const response = await this.dashboardService.getHomeData(
+        userId,
+        entityId === undefined ? null : Number(entityId),
+      );
 
       res.json({
         message: "Datos del dashboard obtenidos con éxito",
@@ -21,4 +28,3 @@ export class DashboardController {
   }
 
 }
-

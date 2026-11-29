@@ -26,7 +26,7 @@ describe("DashboardController", () => {
 
             await controller.home(req, res);
 
-            expect(dashboardService.getHomeData).toHaveBeenCalledWith(42);
+            expect(dashboardService.getHomeData).toHaveBeenCalledWith(42, null);
             expect(res.json).toHaveBeenCalledWith({
                 message: "Datos del dashboard obtenidos con éxito",
                 data: mockData,
@@ -44,6 +44,30 @@ describe("DashboardController", () => {
                 message: "Datos del dashboard obtenidos con éxito",
                 data: [],
             });
+        });
+
+        it("con entity_id devuelve solo esa entidad", async () => {
+            const req = { session: { userId: 42 }, query: { entity_id: "7" } };
+            const res = makeRes();
+            dashboardService.getHomeData.mockResolvedValue([{ id: 7, gastos: [] }]);
+
+            await controller.home(req, res);
+
+            expect(dashboardService.getHomeData).toHaveBeenCalledWith(42, 7);
+            expect(res.json).toHaveBeenCalledWith({
+                message: "Datos del dashboard obtenidos con éxito",
+                data: [{ id: 7, gastos: [] }],
+            });
+        });
+
+        it("responde 400 si entity_id no es un entero positivo", async () => {
+            const req = { session: { userId: 42 }, query: { entity_id: "abc" } };
+            const res = makeRes();
+
+            await controller.home(req, res);
+
+            expect(res.status).toHaveBeenCalledWith(400);
+            expect(dashboardService.getHomeData).not.toHaveBeenCalled();
         });
 
         it("responde 500 cuando el servicio lanza un error", async () => {
