@@ -152,6 +152,16 @@ describe("pago compartido", () => {
         expect(sentEvents.map((e) => e.event)).toContain("pago.confirmado");
     });
 
+    it("cada persona ve el pago pendiente con el tipo de su propia copia", async () => {
+        await payAsAna();
+
+        const deAna = await ana.get("/notificaciones/pendientes");
+        const deBeto = await beto.get("/notificaciones/pendientes");
+
+        expect(deAna.data.pagos.esperando[0].type).toBe("EGRESO");
+        expect(deBeto.data.pagos.porConfirmar[0].type).toBe("INGRESO");
+    });
+
     it("quien pagó no puede confirmar su propio pago", async () => {
         const pending = await payAsAna();
 
@@ -244,6 +254,16 @@ describe("reversión", () => {
         expect(response.status).toBe(200);
         expect(await paidQuotas(ana, shared.ownerExpense)).toBe(1);
         expect(await paidQuotas(beto, shared.copyId)).toBe(1);
+    });
+
+    it("cada persona ve la solicitud con el tipo de su propia copia", async () => {
+        await requestReversal();
+
+        const deAna = await ana.get("/notificaciones/pendientes");
+        const deBeto = await beto.get("/notificaciones/pendientes");
+
+        expect(deAna.data.reversiones.esperando[0].type).toBe("EGRESO");
+        expect(deBeto.data.reversiones.porConfirmar[0].type).toBe("INGRESO");
     });
 
     it("aceptarla devuelve la cuota en las dos copias y deja un REFUND", async () => {

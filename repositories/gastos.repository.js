@@ -585,6 +585,7 @@ export class GastosRepository {
              p.name AS gasto_name,
              p.currency_type,
              p.number_of_quotas,
+             CASE WHEN owner_fe.user_id = $1 THEN p.type ELSE sib.type END AS type,
              owner_fe.user_id AS owner_user_id,
              CASE WHEN p.shared_from_id IS NULL THEN sib.receiver_user_id
                   ELSE fe.user_id END AS counterparty_user_id
@@ -630,6 +631,11 @@ export class GastosRepository {
              p.name AS gasto_name,
              p.currency_type,
              p.number_of_quotas,
+             CASE WHEN p.shared_from_id IS NULL THEN
+                    CASE WHEN sib.receiver_user_id = $1 THEN sib.type ELSE p.type END
+                  ELSE
+                    CASE WHEN fe.user_id = $1 THEN sib.type ELSE p.type END
+             END AS type,
              (SELECT COUNT(*) FROM purchases_movements pm
                WHERE pm.purchase_id = p.id AND pm.movement_type = 'PAYMENT')::int AS payed_quotas,
              ((SELECT COUNT(*) FROM purchases_movements pm
