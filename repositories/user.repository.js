@@ -27,6 +27,17 @@ export class UserRepository {
         );
     }
 
+    async clearSueldo(userId) {
+        return await executeQuery(
+            `UPDATE users
+             SET sueldo = NULL,
+                 sueldo_currency = NULL
+             WHERE id = $1
+             RETURNING ${USER_PUBLIC_COLUMNS}`,
+            [userId]
+        );
+    }
+
     async getPasswordInfo(userId) {
         return await executeQuery(
             `SELECT password, firebase_user_id, email, name FROM users WHERE id = $1`,

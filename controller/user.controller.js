@@ -69,6 +69,19 @@ export class UserController {
         }
     };
 
+    clearSueldo = async (req, res) => {
+        try {
+            const updated = await this.userService.clearSueldo(req.session.userId);
+
+            res.json({
+                message: "Sueldo eliminado",
+                data: updated,
+            });
+        } catch (err) {
+            return handleError(res, err);
+        }
+    };
+
     getPasswordStatus = async (req, res) => {
         try {
             const status = await this.userService.getPasswordStatus(req.session.userId);

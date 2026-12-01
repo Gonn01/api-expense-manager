@@ -43,6 +43,7 @@ const PROTECTED_ROUTES = [
     ["delete", "/user"],
     ["put", "/user/preferred-currency"],
     ["put", "/user/sueldo"],
+    ["delete", "/user/sueldo"],
     ["get", "/user/password-status"],
     ["put", "/user/password"],
     ["post", "/user/sessions/revoke"],

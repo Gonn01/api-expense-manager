@@ -64,6 +64,16 @@ export class UserService {
         return rows[0];
     }
 
+    async clearSueldo(userId) {
+        const rows = await this.userRepository.clearSueldo(userId);
+
+        if (rows.length === 0) {
+            throw customError(ErrorCode.USUARIO_NOT_FOUND);
+        }
+
+        return rows[0];
+    }
+
     async #passwordInfo(userId) {
         const rows = await this.userRepository.getPasswordInfo(userId);
 

@@ -8,6 +8,7 @@ const userController = makeUserController();
 router.delete("/", userController.deleteAccount);
 router.put("/preferred-currency", userController.updatePreferredCurrency);
 router.put("/sueldo", userController.updateSueldo);
+router.delete("/sueldo", userController.clearSueldo);
 router.get("/password-status", userController.getPasswordStatus);
 router.put("/password", userController.updatePassword);
 router.post("/sessions/revoke", userController.revokeSessions);

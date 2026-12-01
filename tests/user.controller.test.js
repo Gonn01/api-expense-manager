@@ -20,6 +20,7 @@ describe("UserController", () => {
         userService = {
             updatePreferredCurrency: vi.fn(),
             updateSueldo: vi.fn(),
+            clearSueldo: vi.fn(),
         };
         controller = new UserController(userService);
     });
@@ -166,6 +167,33 @@ describe("UserController", () => {
             userService.updateSueldo.mockRejectedValue(new Error("DB error"));
 
             await controller.updateSueldo(req, res);
+
+            expect(res.status).toHaveBeenCalledWith(500);
+            expect(res.json).toHaveBeenCalledWith({ error: "Error en el servidor" });
+        });
+    });
+
+    describe("clearSueldo", () => {
+        it("borra el sueldo y su moneda del usuario de la sesión", async () => {
+            const req = makeReq();
+            const res = makeRes();
+            userService.clearSueldo.mockResolvedValue({ id: 1, sueldo: null, sueldo_currency: null });
+
+            await controller.clearSueldo(req, res);
+
+            expect(userService.clearSueldo).toHaveBeenCalledWith(1);
+            expect(res.json).toHaveBeenCalledWith({
+                message: "Sueldo eliminado",
+                data: { id: 1, sueldo: null, sueldo_currency: null },
+            });
+        });
+
+        it("responde 500 cuando el servicio lanza un error", async () => {
+            const req = makeReq();
+            const res = makeRes();
+            userService.clearSueldo.mockRejectedValue(new Error("DB error"));
+
+            await controller.clearSueldo(req, res);
 
             expect(res.status).toHaveBeenCalledWith(500);
             expect(res.json).toHaveBeenCalledWith({ error: "Error en el servidor" });
