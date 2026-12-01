@@ -229,3 +229,108 @@ describe("EntidadesFinancierasService: eliminar y restaurar en cascada", () => {
         expect(gastosRepository.restoreByEntidad).not.toHaveBeenCalled();
     });
 });
+
+describe("EntidadesFinancierasService: crear con vínculo", () => {
+    const BETO = { id: 2, name: "Beto", email: "beto@test.com" };
+    let entidadesFinancierasRepository;
+    let movementsRepository;
+    let authRepository;
+    let service;
+
+    beforeEach(() => {
+        entidadesFinancierasRepository = {
+            findByName: vi.fn(async () => []),
+            lockLinksOf: vi.fn(async () => []),
+            findByLinkedUser: vi.fn(async () => []),
+            create: vi.fn(async (name) => [{ id: ENTIDAD, name, user_id: USER, linked_user_id: null }]),
+            vincularUsuario: vi.fn(async () => [{ id: ENTIDAD, name: "Banco", user_id: USER, linked_user_id: BETO.id }]),
+        };
+        movementsRepository = { createEntidadLog: vi.fn(async () => []) };
+        authRepository = { findUserByEmail: vi.fn(async () => [BETO]) };
+        vi.mocked(triggerCompartidos).mockClear();
+        service = new EntidadesFinancierasService({
+            entidadesFinancierasRepository,
+            gastosRepository: { getUserName: vi.fn(async () => [{ name: "Ana" }]) },
+            movementsRepository,
+            authRepository,
+            runInTransaction: (fn) => fn(),
+        });
+    });
+
+    it("sin email crea la entidad sin vincular y no busca usuarios", async () => {
+        const result = await service.crear("Banco", USER);
+
+        expect(result).toMatchObject({ id: ENTIDAD, linked_user_id: null });
+        expect(authRepository.findUserByEmail).not.toHaveBeenCalled();
+        expect(entidadesFinancierasRepository.vincularUsuario).not.toHaveBeenCalled();
+    });
+
+    it("con un email válido crea y vincula en la misma operación", async () => {
+        const result = await service.crear("Banco", USER, BETO.email);
+
+        expect(entidadesFinancierasRepository.create).toHaveBeenCalledWith("Banco", USER);
+        expect(entidadesFinancierasRepository.vincularUsuario).toHaveBeenCalledWith(ENTIDAD, USER, BETO.id);
+        expect(result).toMatchObject({
+            id: ENTIDAD,
+            linked_user_id: BETO.id,
+            linked_user_name: "Beto",
+            linked_user_email: "beto@test.com",
+        });
+        expect(triggerCompartidos).toHaveBeenCalledWith(BETO.id, "entidad.vinculada", expect.objectContaining({ actorId: USER }));
+    });
+
+    it("si ya hay otra entidad vinculada a ese usuario no crea nada", async () => {
+        entidadesFinancierasRepository.findByLinkedUser.mockResolvedValue([{ id: 70, name: "Cuenta Beto" }]);
+
+        await expect(service.crear("Banco", USER, BETO.email)).rejects.toMatchObject({
+            code: "ENTIDAD_YA_VINCULADA",
+            message: 'Ya tenés la entidad "Cuenta Beto" vinculada a ese usuario',
+            details: { entity_name: "Cuenta Beto" },
+        });
+        expect(entidadesFinancierasRepository.create).not.toHaveBeenCalled();
+        expect(movementsRepository.createEntidadLog).not.toHaveBeenCalled();
+    });
+
+    it("si no existe un usuario con ese email no crea nada", async () => {
+        authRepository.findUserByEmail.mockResolvedValue([]);
+
+        await expect(service.crear("Banco", USER, "nadie@test.com")).rejects.toMatchObject({
+            code: "USUARIO_EMAIL_NOT_FOUND",
+        });
+        expect(entidadesFinancierasRepository.create).not.toHaveBeenCalled();
+    });
+
+    it("si el email es de la propia cuenta no crea nada", async () => {
+        authRepository.findUserByEmail.mockResolvedValue([{ id: USER, name: "Ana", email: "ana@test.com" }]);
+
+        await expect(service.crear("Banco", USER, "ana@test.com")).rejects.toMatchObject({
+            code: "VINCULAR_CUENTA_PROPIA",
+        });
+        expect(entidadesFinancierasRepository.create).not.toHaveBeenCalled();
+    });
+
+    it("si el vínculo falla después de crear, el error corta la transacción", async () => {
+        entidadesFinancierasRepository.vincularUsuario.mockRejectedValue(new Error("db caída"));
+        const runInTransaction = vi.fn((fn) => fn());
+        service = new EntidadesFinancierasService({
+            entidadesFinancierasRepository,
+            gastosRepository: { getUserName: vi.fn(async () => [{ name: "Ana" }]) },
+            movementsRepository,
+            authRepository,
+            runInTransaction,
+        });
+
+        await expect(service.crear("Banco", USER, BETO.email)).rejects.toThrow("db caída");
+        expect(runInTransaction).toHaveBeenCalledTimes(1);
+        expect(entidadesFinancierasRepository.create).toHaveBeenCalled();
+    });
+
+    it("con un nombre repetido no consulta el vínculo", async () => {
+        entidadesFinancierasRepository.findByName.mockResolvedValue([{ id: 3 }]);
+
+        await expect(service.crear("Banco", USER, BETO.email)).rejects.toMatchObject({
+            code: "ENTIDAD_YA_EXISTE",
+        });
+        expect(authRepository.findUserByEmail).not.toHaveBeenCalled();
+    });
+});
