@@ -135,14 +135,22 @@ export class EntidadesFinancierasService {
     };
   }
 
-  async crear(name, userId) {
+  async crear(name, userId, email = null) {
     return this.tx(async () => {
       const existing = await this.entidadesFinancierasRepository.findByName(userId, name);
       if (existing.length) throw customError(ErrorCode.ENTIDAD_YA_EXISTE);
 
+      let linkedUser = null;
+      if (email) {
+        await this.entidadesFinancierasRepository.lockLinksOf(userId);
+        linkedUser = await this.#usuarioVinculable(userId, email);
+      }
+
       const [row] = await this.entidadesFinancierasRepository.create(name, userId);
 
       await this.movementsRepository.createEntidadLog(row.id, MovementType.CREATION);
+
+      if (linkedUser) return this.#aplicarVinculo(row, userId, linkedUser);
 
       return row;
     });
@@ -240,6 +248,11 @@ export class EntidadesFinancierasService {
     const entidad = await this.entidadesFinancierasRepository.getById(entityId, userId);
     if (!entidad.length) throw customError(ErrorCode.ENTIDAD_NOT_FOUND);
 
+    const linkedUser = await this.#usuarioVinculable(userId, email);
+    return this.#aplicarVinculo(entidad[0], userId, linkedUser);
+  }
+
+  async #usuarioVinculable(userId, email) {
     const users = await this.authRepository.findUserByEmail(email);
     if (!users.length) throw customError(ErrorCode.USUARIO_EMAIL_NOT_FOUND);
 
@@ -250,15 +263,21 @@ export class EntidadesFinancierasService {
     if (existing.length) {
       throw customError(ErrorCode.ENTIDAD_YA_VINCULADA, {
         message: `Ya tenés la entidad "${existing[0].name}" vinculada a ese usuario`,
+        details: { entity_name: existing[0].name },
       });
     }
 
+    return linkedUser;
+  }
+
+  async #aplicarVinculo(entidad, userId, linkedUser) {
+    const entityId = entidad.id;
     const updated = await this.entidadesFinancierasRepository.vincularUsuario(entityId, userId, linkedUser.id);
 
     const quien = linkedUser.email ? `${linkedUser.name} (${linkedUser.email})` : linkedUser.name;
     await this.#log(entityId, MovementType.LINK, `Vinculada a ${quien}`);
 
-    const anterior = entidad[0].linked_user_id;
+    const anterior = entidad.linked_user_id;
     if (anterior && String(anterior) !== String(linkedUser.id)) {
       await this.#avisarVinculo(PusherEvent.ENTIDAD_DESVINCULADA, anterior, userId);
     }

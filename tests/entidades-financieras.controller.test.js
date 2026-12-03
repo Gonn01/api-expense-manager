@@ -94,12 +94,54 @@ describe("EntidadesFinancierasController", () => {
 
             await controller.crear(req, res);
 
-            expect(service.crear).toHaveBeenCalledWith("Banco Galicia", 1);
+            expect(service.crear).toHaveBeenCalledWith("Banco Galicia", 1, null);
             expect(res.status).toHaveBeenCalledWith(201);
             expect(res.json).toHaveBeenCalledWith({
                 message: "Entidad financiera creada con éxito",
                 data: mockEntidad,
             });
+        });
+
+        it("pasa el email recortado para crear y vincular en una sola operación", async () => {
+            const req = makeReq({ body: { name: "Banco Galicia", email: "  beto@test.com " } });
+            const res = makeRes();
+            service.crear.mockResolvedValue({ id: 10, name: "Banco Galicia", linked_user_id: 2 });
+
+            await controller.crear(req, res);
+
+            expect(service.crear).toHaveBeenCalledWith("Banco Galicia", 1, "beto@test.com");
+            expect(res.status).toHaveBeenCalledWith(201);
+        });
+
+        it("trata un email vacío como crear sin vincular", async () => {
+            const req = makeReq({ body: { name: "Banco Galicia", email: "   " } });
+            const res = makeRes();
+            service.crear.mockResolvedValue({ id: 10, name: "Banco Galicia" });
+
+            await controller.crear(req, res);
+
+            expect(service.crear).toHaveBeenCalledWith("Banco Galicia", 1, null);
+        });
+
+        it("responde 400 si el email no es texto", async () => {
+            const req = makeReq({ body: { name: "Banco Galicia", email: 123 } });
+            const res = makeRes();
+
+            await controller.crear(req, res);
+
+            expect(res.status).toHaveBeenCalledWith(400);
+            expect(service.crear).not.toHaveBeenCalled();
+        });
+
+        it("responde con el error del vínculo cuando no se puede vincular", async () => {
+            const req = makeReq({ body: { name: "Banco Galicia", email: "beto@test.com" } });
+            const res = makeRes();
+            service.crear.mockRejectedValue(customError(ErrorCode.ENTIDAD_YA_VINCULADA));
+
+            await controller.crear(req, res);
+
+            expect(res.status).toHaveBeenCalledWith(400);
+            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: "ENTIDAD_YA_VINCULADA" }));
         });
 
         it("responde 400 cuando falta el campo name", async () => {
