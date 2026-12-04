@@ -221,11 +221,12 @@ export class GastosController {
             const { userId } = req.session;
             const direct = req.body?.direct === true || req.body?.direct === "true";
             const comment = req.body?.comment;
+            const quotas = req.body?.quotas;
 
-            const updated = await this.gastosService.settleQuota(id, userId, { direct, comment });
+            const updated = await this.gastosService.settleQuota(id, userId, { direct, comment, quotas });
 
             res.json({
-                message: "Cuota pagada con éxito",
+                message: quotas > 1 ? "Cuotas pagadas con éxito" : "Cuota pagada con éxito",
                 data: updated
             });
         } catch (err) {

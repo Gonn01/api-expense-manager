@@ -497,6 +497,71 @@ describe("GastosService", () => {
         });
     });
 
+    describe("settleQuota: varias cuotas a la vez", () => {
+        it("registra un pago por cada cuota, con fechas en orden", async () => {
+            await service.settleQuota(10, OWNER, { direct: true, quotas: 2, comment: "adelanto" });
+
+            const pagos = movementsRepository.createGastoLog.mock.calls.filter(([, type]) => type === "PAYMENT");
+            expect(pagos).toHaveLength(2);
+            expect(pagos.every(([, , amount, , , , comment]) => amount === 100 && comment === "adelanto")).toBe(true);
+            expect(pagos[1][3].getTime()).toBeGreaterThan(pagos[0][3].getTime());
+        });
+
+        it("acepta la cantidad como texto", async () => {
+            await service.settleQuota(10, OWNER, { direct: true, quotas: "2" });
+
+            expect(movementsRepository.createGastoLog).toHaveBeenCalledTimes(2);
+        });
+
+        it("rechaza más cuotas que las que quedan libres sin registrar pagos", async () => {
+            gasto = makeGasto({ payed_quotas: 1, pending_quotas: 1 });
+
+            await expect(service.settleQuota(10, OWNER, { direct: true, quotas: 2 })).rejects.toMatchObject({
+                code: "VALIDATION_ERROR",
+                details: { field: "quotas" },
+            });
+            expect(movementsRepository.createGastoLog).not.toHaveBeenCalled();
+        });
+
+        it.each([0, -1, 1.5, "abc", 361])("rechaza la cantidad inválida %s", async (quotas) => {
+            await expect(service.settleQuota(10, OWNER, { direct: true, quotas })).rejects.toMatchObject({
+                code: "VALIDATION_ERROR",
+                details: { field: "quotas" },
+            });
+            expect(movementsRepository.createGastoLog).not.toHaveBeenCalled();
+        });
+
+        it("un gasto fijo admite varias cuotas sin límite de cuotas libres", async () => {
+            gasto = makeGasto({ fixed_expense: true, number_of_quotas: 0, payed_quotas: 8 });
+
+            await service.settleQuota(10, OWNER, { direct: true, quotas: 3 });
+
+            const pagos = movementsRepository.createGastoLog.mock.calls.filter(([, type]) => type === "PAYMENT");
+            expect(pagos).toHaveLength(3);
+        });
+
+        it("con sesión abierta y sin direct no marca varias cuotas", async () => {
+            settlementRepository.getOpenSession.mockResolvedValue({ id: 5 });
+
+            await expect(service.settleQuota(10, OWNER, { quotas: 2 })).rejects.toMatchObject({
+                code: "VALIDATION_ERROR",
+                details: { field: "quotas" },
+            });
+            expect(settlementRepository.upsertItem).not.toHaveBeenCalled();
+        });
+
+        it("en un gasto compartido deja un pago pendiente por cada cuota", async () => {
+            gastosRepository.getSharedSibling.mockResolvedValue([{ sibling_id: 20, counterparty_user_id: INTRUSO }]);
+
+            await service.settleQuota(10, OWNER, { direct: true, quotas: 2 });
+
+            const pendientes = movementsRepository.createGastoLog.mock.calls.filter(
+                ([, type]) => type === "PENDING_PAYMENT",
+            );
+            expect(pendientes).toHaveLength(2);
+        });
+    });
+
     describe("settleQuota: respuesta", () => {
         it("pago directo: devuelve el detalle completo sin volver a pedir el hermano compartido", async () => {
             const detalle = await service.settleQuota(10, OWNER, { direct: true });

@@ -44,6 +44,15 @@ export const parsePaymentComment = (value) => {
     return comment;
 };
 
+export const parsePaymentQuotas = (value) => {
+    if (value === undefined || value === null) return 1;
+    const quotas = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+    if (!Number.isInteger(quotas) || quotas < 1 || quotas > MAX_INSTALLMENTS) {
+        throw invalidField("quotas", `La cantidad de cuotas a pagar debe ser un entero entre 1 y ${MAX_INSTALLMENTS}.`);
+    }
+    return quotas;
+};
+
 const toStrictNumber = (value) => {
     if (typeof value === "number") return value;
     if (typeof value === "string" && value.trim() !== "") return Number(value);
@@ -211,6 +220,17 @@ export class GastosService {
             !fixed_expense &&
             (Number(payed_quotas) || 0) + (Number(pending_quotas) || 0) >= Number(number_of_quotas ?? 1)
         );
+    }
+
+    #assertCuotasSuficientes(gasto, cantidad) {
+        if (gasto.fixed_expense) return;
+        const libres =
+            Number(gasto.number_of_quotas ?? 1) -
+            (Number(gasto.payed_quotas) || 0) -
+            (Number(gasto.pending_quotas) || 0);
+        if (cantidad > libres) {
+            throw invalidField("quotas", `Quedan ${libres} cuotas sin pagar: no se pueden pagar ${cantidad}.`);
+        }
     }
 
     #sinAceptar({ status }) {
@@ -1043,9 +1063,10 @@ export class GastosService {
         });
     }
 
-    async settleQuota(purchase_id, userId, { direct = false, comment } = {}) {
+    async settleQuota(purchase_id, userId, { direct = false, comment, quotas } = {}) {
         if (!/^\d+$/.test(String(purchase_id))) throw customError(ErrorCode.GASTO_NOT_FOUND);
         const comentario = parsePaymentComment(comment);
+        const cantidad = parsePaymentQuotas(quotas);
 
         return this.tx(async () => {
             const session = await this.getOpenSettlementSession(userId, { forUpdate: true });
@@ -1055,7 +1076,15 @@ export class GastosService {
             const rows = await this.#getOwnedWithOwner(purchase_id, userId);
             this.#assertCuotasLibres(rows[0]);
 
+            if (cantidad > 1) this.#assertCuotasSuficientes(rows[0], cantidad);
+
             if (session && !direct) {
+                if (cantidad > 1) {
+                    throw invalidField(
+                        "quotas",
+                        "Solo un pago hecho fuera de una sesión de pago puede saldar varias cuotas a la vez.",
+                    );
+                }
                 if (rows[0].is_postponed) {
                     throw customError(ErrorCode.GASTO_POSTERGADO);
                 }
@@ -1069,7 +1098,10 @@ export class GastosService {
                 return await this.#detalle(purchase_id, userId, { siblings });
             }
 
-            await this.#registrarPagoOPendiente(rows[0], userId, new Date(), siblings, comentario);
+            const ahora = Date.now();
+            for (let i = 0; i < cantidad; i++) {
+                await this.#registrarPagoOPendiente(rows[0], userId, new Date(ahora + i), siblings, comentario);
+            }
             await Promise.all([
                 this.gastosRepository.clearFavoriteIfFinalized(purchase_id),
                 session ? this.settlementRepository.removeItem(session.id, purchase_id) : null,
