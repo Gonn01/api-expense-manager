@@ -176,7 +176,7 @@ describe("historiales", () => {
         expect(response.status).toBe(403);
     });
 
-    it("el de cuentas se recorre por páginas", async () => {
+    it("el de sesiones de pago se recorre por páginas", async () => {
         const gasto = await createExpense(ana, entity, { number_of_quotas: 5 });
         for (let i = 0; i < 3; i += 1) {
             await ana.post("/settlement/session");

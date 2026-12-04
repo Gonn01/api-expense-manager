@@ -160,7 +160,7 @@ describe("SettlementService: marcar gastos en la sesión", () => {
                 { gastoId: 20, movementType: "UNPOSTPONED" },
             ]);
             expect(movementsRepository.createEntidadLog).toHaveBeenCalledWith(
-                3, "UNPOSTPONED", 'Postergación quitada al finalizar la sesión de cuentas: "Gimnasio"',
+                3, "UNPOSTPONED", 'Postergación quitada al finalizar la sesión de pago: "Gimnasio"',
             );
         });
 

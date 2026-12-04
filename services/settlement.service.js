@@ -88,7 +88,7 @@ export class SettlementService {
                     this.movementsRepository.createEntidadLog(
                         g.financial_entity_id,
                         MovementType.UNPOSTPONED,
-                        `Postergación quitada al finalizar la sesión de cuentas: "${g.name}"`,
+                        `Postergación quitada al finalizar la sesión de pago: "${g.name}"`,
                     ),
                 );
             } catch (err) {
@@ -313,7 +313,7 @@ export class SettlementService {
 
     async #requireOpenSession(userId, options) {
         const session = await this.settlementRepository.getOpenSession(userId, options);
-        if (!session) throw customError(ErrorCode.SETTLEMENT_REQUIRED, { message: "No hay una sesión de cuentas abierta" });
+        if (!session) throw customError(ErrorCode.SETTLEMENT_REQUIRED, { message: "No hay una sesión de pago abierta" });
         return session;
     }
 

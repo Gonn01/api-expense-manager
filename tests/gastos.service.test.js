@@ -523,7 +523,7 @@ describe("GastosService", () => {
         });
     });
 
-    describe("settleQuota: pago directo con la sesión de cuentas abierta", () => {
+    describe("settleQuota: pago directo con la sesión de pago abierta", () => {
         beforeEach(() => {
             settlementRepository.getOpenSession.mockResolvedValue({ id: 5 });
         });
@@ -844,7 +844,7 @@ describe("GastosService", () => {
             expect(movementsRepository.createEntidadLog).toHaveBeenCalledWith(7, "PAUSED", 'Gasto pausado: "Netflix"');
         });
 
-        it("lo saca de toda sesión de hacer cuentas abierta", async () => {
+        it("lo saca de toda sesión de pago abierta", async () => {
             await service.pausar(10, OWNER);
 
             expect(settlementRepository.removeFromOpenSessions).toHaveBeenCalledWith([10]);
@@ -966,7 +966,7 @@ describe("GastosService", () => {
             expect(cerrarCompartido).toHaveBeenCalledWith(10, OWNER, { ofrecerEliminar: true });
         });
 
-        it("eliminar un gasto lo saca de toda sesión de hacer cuentas abierta", async () => {
+        it("eliminar un gasto lo saca de toda sesión de pago abierta", async () => {
             gasto = makeGasto({ deleted: false });
 
             await service.delete(10, OWNER);
@@ -1480,7 +1480,7 @@ describe("GastosService", () => {
             expect(gastosRepository.update).toHaveBeenCalled();
         });
 
-        describe("gasto marcado en la sesión de cuentas abierta", () => {
+        describe("gasto marcado en la sesión de pago abierta", () => {
             beforeEach(() => {
                 gasto = makeGasto({ payed_quotas: 0 });
                 settlementRepository.getOpenSession.mockResolvedValue({ id: 5 });

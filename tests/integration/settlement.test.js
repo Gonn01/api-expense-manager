@@ -27,7 +27,7 @@ beforeEach(async () => {
 
 const mark = (user, purchaseId) => user.put("/settlement/session/items", { purchase_id: purchaseId, checked: true });
 
-describe("sesión de cuentas", () => {
+describe("sesión de pago", () => {
     it("marcar un gasto no registra el pago", async () => {
         const gasto = await createExpense(ana, entity);
         await ana.post("/settlement/session");

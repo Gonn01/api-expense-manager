@@ -1,4 +1,4 @@
--- Motivo: pagos compartidos con estado en el resumen de cuentas, retiro de pagos
+-- Motivo: pagos compartidos con estado en el resumen de la sesión de pago, retiro de pagos
 -- pendientes y solicitud de reversión de pagos confirmados.
 --
 -- * PAYMENT_REJECTED: el pago pendiente rechazado por la contraparte deja de

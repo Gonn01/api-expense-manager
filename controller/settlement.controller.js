@@ -11,7 +11,7 @@ export class SettlementController {
         try {
             const { userId } = req.session;
             const data = await this.settlementService.getSession(userId);
-            res.json({ message: "Sesión de cuentas", data });
+            res.json({ message: "Sesión de pago", data });
         } catch (err) {
             return handleError(res, err);
         }
@@ -22,7 +22,7 @@ export class SettlementController {
             const { userId } = req.session;
             const data = await this.settlementService.startSession(userId);
             res.status(data.alreadyOpen ? HttpStatus.OK : HttpStatus.CREATED).json({
-                message: data.alreadyOpen ? "Ya había una sesión abierta" : "Sesión de cuentas iniciada",
+                message: data.alreadyOpen ? "Ya había una sesión abierta" : "Sesión de pago iniciada",
                 data,
             });
         } catch (err) {
@@ -58,7 +58,7 @@ export class SettlementController {
         try {
             const { userId } = req.session;
             const snapshot = await this.settlementService.finishSession(userId);
-            res.json({ message: "Cuentas cerradas", data: snapshot });
+            res.json({ message: "Sesión de pago terminada", data: snapshot });
         } catch (err) {
             return handleError(res, err);
         }
@@ -80,7 +80,7 @@ export class SettlementController {
             const page = parsePageParams(req.query);
             if (page.error) return badRequest(res, page.error);
             const data = await this.settlementService.listSnapshots(userId, page);
-            res.json({ message: "Snapshots de cuentas", data });
+            res.json({ message: "Snapshots de sesiones de pago", data });
         } catch (err) {
             return handleError(res, err);
         }
@@ -110,7 +110,7 @@ export class SettlementController {
             const { userId } = req.session;
             const { id } = req.params;
             const data = await this.settlementService.getSnapshot(userId, Number(id));
-            res.json({ message: "Snapshot de cuentas", data });
+            res.json({ message: "Snapshot de sesión de pago", data });
         } catch (err) {
             return handleError(res, err);
         }

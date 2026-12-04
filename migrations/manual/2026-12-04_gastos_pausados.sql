@@ -1,6 +1,6 @@
 -- Motivo: un gasto pausado no está finalizado ni eliminado. Funciona como un
 -- gasto eliminado (deleted = true, fuera del dashboard, de los totales y de la
--- sesión de hacer cuentas), pero se lista aparte y se reanuda en lugar de restaurarse.
+-- sesión de pago), pero se lista aparte y se reanuda en lugar de restaurarse.
 --
 -- * is_paused: marca los gastos dados de baja por una pausa. Reanudar o
 --   eliminar el gasto la deja en false.

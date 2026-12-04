@@ -72,9 +72,9 @@ const CATALOG = Object.freeze({
     EDICION_YA_SOLICITADA: { status: HttpStatus.CONFLICT, message: "Este gasto ya tiene una solicitud de edición pendiente." },
     EDICION_SIN_CAMBIOS: { status: HttpStatus.BAD_REQUEST, message: "La solicitud no cambia ningún dato del gasto." },
 
-    SETTLEMENT_REQUIRED: { status: HttpStatus.CONFLICT, message: 'Activá el modo "Hacer cuentas" para registrar pagos.' },
-    NO_OPEN_SESSION: { status: HttpStatus.BAD_REQUEST, message: "No hay una sesión de cuentas abierta" },
-    SETTLEMENT_EMPTY: { status: HttpStatus.CONFLICT, message: "Marcá al menos un gasto para terminar las cuentas, o descartá la sesión." },
+    SETTLEMENT_REQUIRED: { status: HttpStatus.CONFLICT, message: 'Iniciá una sesión de pago para registrar pagos.' },
+    NO_OPEN_SESSION: { status: HttpStatus.BAD_REQUEST, message: "No hay una sesión de pago abierta" },
+    SETTLEMENT_EMPTY: { status: HttpStatus.CONFLICT, message: "Marcá al menos un gasto para terminar la sesión de pago, o descartala." },
     SNAPSHOT_NOT_FOUND: { status: HttpStatus.NOT_FOUND, message: "Snapshot no encontrado" },
 
     NOTIFICACION_NOT_FOUND: { status: HttpStatus.NOT_FOUND, message: "Notificación no encontrada" },

@@ -11,7 +11,7 @@ La API persiste los datos en PostgreSQL y hace cumplir todas las reglas de negoc
 - Gastos (egresos o ingresos) de pago único, en cuotas o fijos, en ARS y las 35 monedas extranjeras con cotización del BCRA (lista en `utils/enums.js`); pagos, cobros y reversión.
 - Categorías y dashboard con totales por moneda.
 - Gastos compartidos entre usuarios vinculados: aprobación de gastos y confirmación de pagos, con notificaciones en tiempo real por Pusher.
-- Modo "hacer cuentas": sesiones de cierre que registran los pagos marcados y guardan un snapshot inmutable.
+- Sesión de pago: sesiones de cierre que registran los pagos marcados y guardan un snapshot inmutable.
 
 ## Requisitos previos
 

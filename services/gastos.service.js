@@ -1062,7 +1062,7 @@ export class GastosService {
                 if (comentario) {
                     throw invalidField(
                         "comment",
-                        "El comentario solo se puede agregar a un pago hecho fuera de Hacer cuentas.",
+                        "El comentario solo se puede agregar a un pago hecho fuera de una sesión de pago.",
                     );
                 }
                 await this.settlementRepository.upsertItem(session.id, purchase_id);
