@@ -62,11 +62,12 @@ describe("EntidadesFinancierasService: operaciones", () => {
             gastosRepository.countEntityExpenses.mockResolvedValue([
                 { estado: "activos", count: 2, fixed: 1 },
                 { estado: "eliminados", count: "1", fixed: 1 },
+                { estado: "pausados", count: 1, fixed: 1 },
             ]);
 
             const result = await service.obtenerPorId(ENTIDAD, USER);
 
-            expect(result.counts).toEqual({ activos: 2, finalizados: 0, eliminados: 1 });
+            expect(result.counts).toEqual({ activos: 2, finalizados: 0, eliminados: 1, pausados: 1 });
             expect(result.fixed_count).toBe(1);
             expect(result.pending_count).toBe(1);
             expect(result).not.toHaveProperty("gastos_activos");
@@ -100,13 +101,13 @@ describe("EntidadesFinancierasService: operaciones", () => {
             expect(page).toEqual({
                 items: [{ id: 1 }, { id: 2 }],
                 next_after: 2,
-                counts: { activos: 3, finalizados: 0, eliminados: 0 },
+                counts: { activos: 3, finalizados: 0, eliminados: 0, pausados: 0 },
             });
             expect(gastosRepository.getEntityExpenseFacets).not.toHaveBeenCalled();
         });
 
         it("sin estado devuelve en una sola respuesta la primera página de cada estado, los contadores y las facetas", async () => {
-            const filas = { activos: [{ id: 1 }, { id: 2 }, { id: 3 }], finalizados: [{ id: 4 }], eliminados: [] };
+            const filas = { activos: [{ id: 1 }, { id: 2 }, { id: 3 }], finalizados: [{ id: 4 }], eliminados: [], pausados: [] };
             gastosRepository.getEntityExpensesPage.mockImplementation(async (_id, { estado }) => filas[estado]);
             gastosRepository.countEntityExpenses.mockResolvedValue([
                 { estado: "activos", count: 3 },
@@ -119,14 +120,15 @@ describe("EntidadesFinancierasService: operaciones", () => {
 
             const result = await service.listarGastos(ENTIDAD, USER, { limit: 2, filters });
 
-            expect(gastosRepository.getEntityExpensesPage).toHaveBeenCalledTimes(3);
+            expect(gastosRepository.getEntityExpensesPage).toHaveBeenCalledTimes(4);
             expect(gastosRepository.countEntityExpenses).toHaveBeenCalledTimes(1);
             expect(gastosRepository.getEntityExpenseFacets).toHaveBeenCalledTimes(1);
             expect(result).toEqual({
                 activos: { items: [{ id: 1 }, { id: 2 }], next_after: 2 },
                 finalizados: { items: [{ id: 4 }], next_after: null },
                 eliminados: { items: [], next_after: null },
-                counts: { activos: 3, finalizados: 1, eliminados: 0 },
+                pausados: { items: [], next_after: null },
+                counts: { activos: 3, finalizados: 1, eliminados: 0, pausados: 0 },
                 facets: { total: 3, fixed: 1, variable: 2, currencies: { ARS: 2, USD: 1 } },
             });
         });

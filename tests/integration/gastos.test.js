@@ -226,6 +226,117 @@ describe("monedas", () => {
     });
 });
 
+describe("gastos pausados", () => {
+    it("un gasto pausado sale de activos y del dashboard, y vuelve al reanudarlo", async () => {
+        const gasto = await createExpense(ana, entity, { name: "Gimnasio" });
+
+        const paused = await ana.post(`/gastos/${gasto}/pausar`);
+        expect(paused.status).toBe(200);
+
+        const pausados = await ana.get(`/entidades-financieras/${entity}/gastos?estado=pausados`);
+        expect(pausados.data.items.map((g) => Number(g.id))).toEqual([gasto]);
+        expect(pausados.data.counts).toMatchObject({ activos: 0, eliminados: 0, pausados: 1 });
+        const detalle = await ana.get(`/gastos/${gasto}`);
+        expect(detalle.status).toBe(404);
+        expect(detalle.code).toBe("GASTO_EN_PAUSA");
+        expect((await ana.post(`/gastos/${gasto}/settle-quota`, { direct: true })).status).toBe(404);
+
+        const restored = await ana.post(`/gastos/${gasto}/restaurar`);
+        expect(restored.code).toBe("GASTO_PAUSADO");
+
+        const resumed = await ana.post(`/gastos/${gasto}/reanudar`);
+        expect(resumed.status).toBe(200);
+        expect(await countMovements(gasto, "PAUSED")).toBe(1);
+        expect(await countMovements(gasto, "RESUMED")).toBe(1);
+        const activos = await ana.get(`/entidades-financieras/${entity}/gastos?estado=activos`);
+        expect(activos.data.items.map((g) => Number(g.id))).toEqual([gasto]);
+    });
+
+    it("pausar un gasto marcado lo saca de la sesión abierta", async () => {
+        const gasto = await createExpense(ana, entity);
+        await ana.post("/settlement/session");
+        await ana.put("/settlement/session/items", { purchase_id: gasto, checked: true });
+
+        await ana.post(`/gastos/${gasto}/pausar`);
+        await ana.post(`/gastos/${gasto}/reanudar`);
+
+        const session = await ana.get("/settlement/session");
+        expect(session.data.items).toEqual([]);
+    });
+
+    it("eliminar un gasto pausado lo pasa a eliminados", async () => {
+        const gasto = await createExpense(ana, entity);
+        await ana.post(`/gastos/${gasto}/pausar`);
+
+        const deleted = await ana.delete(`/gastos/${gasto}`);
+        expect(deleted.status).toBe(200);
+
+        const eliminados = await ana.get(`/entidades-financieras/${entity}/gastos?estado=eliminados`);
+        expect(eliminados.data.items.map((g) => Number(g.id))).toEqual([gasto]);
+        expect(eliminados.data.counts.pausados).toBe(0);
+    });
+
+    it("otro usuario no puede pausar ni reanudar el gasto", async () => {
+        const gasto = await createExpense(ana, entity);
+
+        expect((await beto.post(`/gastos/${gasto}/pausar`)).status).toBe(403);
+        await ana.post(`/gastos/${gasto}/pausar`);
+        expect((await beto.post(`/gastos/${gasto}/reanudar`)).status).toBe(403);
+    });
+
+    it("pausar o restaurar un gasto le quita la postergación", async () => {
+        const pausado = await createExpense(ana, entity, { name: "Pausado" });
+        const eliminado = await createExpense(ana, entity, { name: "Eliminado" });
+        await ana.put(`/gastos/${pausado}/postergar`, { postponed: true });
+        await ana.put(`/gastos/${eliminado}/postergar`, { postponed: true });
+
+        await ana.post(`/gastos/${pausado}/pausar`);
+        await ana.post(`/gastos/${pausado}/reanudar`);
+        await ana.delete(`/gastos/${eliminado}`);
+        await ana.post(`/gastos/${eliminado}/restaurar`);
+
+        const rows = await executeQuery("SELECT is_postponed FROM purchases WHERE id IN ($1, $2)", [pausado, eliminado]);
+        expect(rows.map((r) => r.is_postponed)).toEqual([false, false]);
+        expect(await countMovements(pausado, "UNPOSTPONED")).toBe(1);
+        expect(await countMovements(eliminado, "UNPOSTPONED")).toBe(1);
+    });
+
+    it("eliminar un gasto marcado lo saca de la sesión abierta", async () => {
+        const gasto = await createExpense(ana, entity);
+        await ana.post("/settlement/session");
+        await ana.put("/settlement/session/items", { purchase_id: gasto, checked: true });
+
+        await ana.delete(`/gastos/${gasto}`);
+        await ana.post(`/gastos/${gasto}/restaurar`);
+
+        const session = await ana.get("/settlement/session");
+        expect(session.data.items).toEqual([]);
+    });
+
+    it("restaurar la entidad quita la postergación de sus gastos", async () => {
+        const gasto = await createExpense(ana, entity);
+        await ana.put(`/gastos/${gasto}/postergar`, { postponed: true });
+
+        await ana.delete(`/entidades-financieras/${entity}`);
+        await ana.put(`/entidades-financieras/${entity}/restaurar`);
+
+        const [row] = await executeQuery("SELECT deleted, is_postponed FROM purchases WHERE id = $1", [gasto]);
+        expect(row).toEqual({ deleted: false, is_postponed: false });
+        expect(await countMovements(gasto, "UNPOSTPONED")).toBe(1);
+    });
+
+    it("restaurar la entidad no reanuda los gastos pausados", async () => {
+        const gasto = await createExpense(ana, entity);
+        await ana.post(`/gastos/${gasto}/pausar`);
+
+        await ana.delete(`/entidades-financieras/${entity}`);
+        await ana.put(`/entidades-financieras/${entity}/restaurar`);
+
+        const [row] = await executeQuery("SELECT deleted, is_paused FROM purchases WHERE id = $1", [gasto]);
+        expect(row).toEqual({ deleted: true, is_paused: true });
+    });
+});
+
 describe("baja y restauración de entidades", () => {
     it("restaura solo los gastos que se eliminaron con la entidad", async () => {
         const conEntidad = await createExpense(ana, entity, { name: "Con entidad" });

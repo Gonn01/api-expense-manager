@@ -12,6 +12,7 @@ import { logRed } from "../utils/logs_custom.js";
 import { triggerCompartidos } from "../utils/pusher.js";
 import { bestEffort, withTransaction } from "../db.js";
 import { MAX_INSTALLMENTS } from "./gastos.service.js";
+import { aplicarPausa, assertPausable, isPaused } from "./pausa-gastos.js";
 
 const invalid = (field, message) => customError(ErrorCode.VALIDATION_ERROR, { message, details: { field } });
 
@@ -87,7 +88,12 @@ export function normalizarCambios(input, gasto) {
     return changes;
 }
 
+export function esPausa(changes) {
+    return typeof changes?.paused === "boolean";
+}
+
 export function describirCambios(changes, gasto) {
+    if (esPausa(changes)) return changes.paused ? "Pausar el gasto" : "Reanudar el gasto";
     const lineas = [];
     if (changes.name) lineas.push(`Nombre: "${gasto.name}" → "${changes.name}"`);
     if (changes.amount !== undefined) lineas.push(`Monto: $${gasto.amount} → $${changes.amount}`);
@@ -108,12 +114,25 @@ export class EdicionesCompartidasService {
         edicionesRepository,
         gastosRepository,
         movementsRepository,
+        settlementRepository = null,
         runInTransaction = withTransaction,
     }) {
         this.edicionesRepository = edicionesRepository;
         this.gastosRepository = gastosRepository;
         this.movementsRepository = movementsRepository;
+        this.settlementRepository = settlementRepository;
         this.tx = runInTransaction;
+    }
+
+    async #assertPausaAplicable(paused, gasto, copia) {
+        if (!paused) {
+            if (!isPaused(gasto) || !isPaused(copia)) throw customError(ErrorCode.GASTO_NO_PAUSADO);
+            return;
+        }
+        if (gasto.status !== ExpenseStatus.ACTIVE || copia.status !== ExpenseStatus.ACTIVE) {
+            throw customError(ErrorCode.GASTO_COMPARTIDO_NO_PAUSABLE);
+        }
+        await assertPausable([gasto, copia], this.movementsRepository);
     }
 
     async #nombreDe(userId) {
@@ -160,9 +179,10 @@ export class EdicionesCompartidasService {
     }
 
     #gastoYCopia(request) {
+        const options = { includePaused: request.changes?.paused === false };
         return Promise.all([
-            this.gastosRepository.getById(request.purchase_id),
-            this.gastosRepository.getById(request.sibling_purchase_id),
+            this.gastosRepository.getById(request.purchase_id, options),
+            this.gastosRepository.getById(request.sibling_purchase_id, options),
         ]);
     }
 
@@ -258,9 +278,89 @@ export class EdicionesCompartidasService {
         });
     }
 
+    async solicitarPausa(gastoId, userId, paused) {
+        if (!/^\d+$/.test(String(gastoId))) throw customError(ErrorCode.GASTO_NOT_FOUND);
+        return this.tx(async () => {
+            const options = { includePaused: !paused };
+            const [owned] = await this.gastosRepository.getByIdsWithOwner([String(gastoId)], userId, options);
+            if (!owned) throw customError(ErrorCode.GASTO_NOT_FOUND);
+            if (!owned.owned) throw customError(ErrorCode.NO_AUTORIZADO);
+
+            const [sibling] = await this.gastosRepository.getSharedSibling(gastoId, {
+                ...options,
+                includePendingApproval: true,
+            });
+            if (!sibling?.counterparty_user_id) throw customError(ErrorCode.GASTO_COMPARTIDO_NO_ASOCIADO);
+            await this.gastosRepository.lockPurchases([gastoId, sibling.sibling_id]);
+
+            const [[gasto], [copia], [existente]] = await Promise.all([
+                this.gastosRepository.getById(gastoId, options),
+                this.gastosRepository.getById(sibling.sibling_id, options),
+                this.edicionesRepository.getPendingByPurchase(gastoId),
+            ]);
+            if (!gasto || !copia) throw customError(ErrorCode.GASTO_NOT_FOUND);
+            if (existente) throw customError(ErrorCode.EDICION_YA_SOLICITADA);
+            await this.#assertPausaAplicable(paused, gasto, copia);
+
+            const changes = { paused };
+            const [request] = await this.edicionesRepository.create({
+                purchaseId: gasto.id,
+                siblingPurchaseId: copia.id,
+                requestedByUserId: userId,
+                counterpartyUserId: sibling.counterparty_user_id,
+                changes,
+            });
+            const [actorName] = await Promise.all([
+                this.#nombreDe(userId),
+                this.#logAmbos(request, changes, MovementType.EDIT_REQUESTED, userId, gasto, copia),
+            ]);
+            await triggerCompartidos(sibling.counterparty_user_id, PusherEvent.EDICION_SOLICITADA, {
+                purchaseId: copia.id,
+                actorName,
+                gastoName: gasto.name,
+                paused,
+            });
+            return { ...request, changes };
+        });
+    }
+
+    async #aprobarPausa(request, userId) {
+        const { paused } = request.changes;
+        const [[gasto], [copia]] = await this.#gastoYCopia(request);
+        if (!gasto || !copia) throw customError(ErrorCode.GASTO_NOT_FOUND);
+        await this.#assertPausaAplicable(paused, gasto, copia);
+
+        const [resolved, actorName] = await Promise.all([
+            this.edicionesRepository.resolve(request.id, "APPROVED", userId),
+            this.#nombreDe(userId),
+            this.#logAmbos(request, request.changes, MovementType.EDIT_APPROVED, userId, gasto, copia),
+        ]);
+        const deps = {
+            gastosRepository: this.gastosRepository,
+            movementsRepository: this.movementsRepository,
+            settlementRepository: this.settlementRepository,
+        };
+        await aplicarPausa(deps, gasto, { paused, userId });
+        await aplicarPausa(deps, copia, { paused, userId });
+
+        const aviso = { actorId: userId, actorName, gastoName: gasto.name, paused };
+        await Promise.all([
+            triggerCompartidos(request.requested_by_user_id, PusherEvent.EDICION_APROBADA, {
+                purchaseId: gasto.id,
+                ...aviso,
+            }),
+            triggerCompartidos(request.counterparty_user_id, PusherEvent.EDICION_APROBADA, {
+                purchaseId: copia.id,
+                ...aviso,
+            }),
+        ]);
+        return resolved[0];
+    }
+
     async aprobar(id, userId) {
         return this.tx(async () => {
             const request = await this.#pendienteBloqueada(id, this.#assertContraparte(userId));
+            if (esPausa(request.changes)) return await this.#aprobarPausa(request, userId);
             const [[gasto], [copia]] = await this.#gastoYCopia(request);
             if (!gasto || !copia) throw customError(ErrorCode.GASTO_NOT_FOUND);
 
@@ -304,6 +404,7 @@ export class EdicionesCompartidasService {
                 purchaseId: request.purchase_id,
                 actorName,
                 gastoName: gasto?.name ?? null,
+                ...(esPausa(request.changes) ? { paused: request.changes.paused } : {}),
             });
             return resolved[0];
         });
@@ -324,6 +425,7 @@ export class EdicionesCompartidasService {
                 purchaseId: request.sibling_purchase_id,
                 actorName,
                 gastoName: gasto?.name ?? null,
+                ...(esPausa(request.changes) ? { paused: request.changes.paused } : {}),
             });
             return resolved[0];
         });

@@ -76,8 +76,8 @@ export class EdicionesCompartidasRepository {
                     requester.name AS requester_name,
                     counterparty.name AS counterparty_name
              FROM purchase_edit_requests r
-             JOIN purchases p ON p.id = r.purchase_id AND p.deleted = false
-             JOIN purchases sib ON sib.id = r.sibling_purchase_id AND sib.deleted = false
+             JOIN purchases p ON p.id = r.purchase_id AND (p.deleted = false OR p.is_paused = true)
+             JOIN purchases sib ON sib.id = r.sibling_purchase_id AND (sib.deleted = false OR sib.is_paused = true)
              JOIN users requester ON requester.id = r.requested_by_user_id
              JOIN users counterparty ON counterparty.id = r.counterparty_user_id
              WHERE r.status = 'PENDING'

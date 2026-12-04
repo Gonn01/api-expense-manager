@@ -19,6 +19,7 @@ import {
     withPaymentNumbers,
 } from "../utils/movement-history.js";
 import { pageSize, takePage } from "../utils/pagination.js";
+import { aplicarPausa, assertPausable, isPaused } from "./pausa-gastos.js";
 
 export const MAX_INSTALLMENTS = 360;
 export const MAX_PAYMENT_COMMENT_LENGTH = 200;
@@ -90,9 +91,11 @@ export class GastosService {
         settlementRepository,
         pagosCompartidosService,
         edicionesRepository,
+        edicionesCompartidasService,
         runInTransaction = withTransaction,
     }) {
         this.edicionesRepository = edicionesRepository;
+        this.edicionesCompartidasService = edicionesCompartidasService;
         this.gastosRepository = gastosRepository;
         this.movementsRepository = movementsRepository;
         this.entidadesFinancierasRepository = entidadesFinancierasRepository;
@@ -237,11 +240,30 @@ export class GastosService {
     }
 
     async getById(id, userId) {
-        const [, detalle] = await Promise.all([
-            this.#getOwned(id, userId, { allowReceiver: true }),
-            this.#detalle(id, userId),
-        ]);
-        return detalle;
+        try {
+            const [, detalle] = await Promise.all([
+                this.#getOwned(id, userId, { allowReceiver: true }),
+                this.#detalle(id, userId),
+            ]);
+            return detalle;
+        } catch (err) {
+            if (err?.code === ErrorCode.GASTO_NOT_FOUND && (await this.#esPausadoPropio(id, userId))) {
+                throw customError(ErrorCode.GASTO_EN_PAUSA);
+            }
+            throw err;
+        }
+    }
+
+    async #esPausadoPropio(id, userId) {
+        if (!/^\d+$/.test(String(id))) return false;
+        const [gasto] = await this.gastosRepository.getByIdIncludingDeleted(id);
+        if (!isPaused(gasto)) return false;
+        try {
+            await this.#assertOwner(gasto, userId);
+            return true;
+        } catch {
+            return false;
+        }
     }
 
     async getMovements(id, userId, { limit = null, before = null, from = null, to = null } = {}) {
@@ -588,6 +610,11 @@ export class GastosService {
 
     async delete(id, userId) {
         return this.tx(async () => {
+            const [incluyendoBajas] = await this.gastosRepository.getByIdIncludingDeleted(id);
+            if (isPaused(incluyendoBajas)) {
+                return await this.#eliminarPausado(incluyendoBajas, userId);
+            }
+
             const current = await this.#getOwned(id, userId);
 
             if (this.pagosCompartidosService) {
@@ -600,6 +627,8 @@ export class GastosService {
                 throw customError(ErrorCode.GASTO_NOT_FOUND);
             }
 
+            await this.settlementRepository?.removeFromOpenSessions([id]);
+
             await this.movementsRepository.createGastoLog(id, MovementType.DELETE);
             await this.#logEntidad(
                 current[0].financial_entity_id,
@@ -611,12 +640,81 @@ export class GastosService {
         });
     }
 
+    async #eliminarPausado(gasto, userId) {
+        await this.#assertOwner(gasto, userId);
+
+        if (this.pagosCompartidosService) {
+            await this.pagosCompartidosService.cerrarCompartido(gasto.id, userId, { ofrecerEliminar: true });
+        }
+
+        const [row] = await this.gastosRepository.deletePaused(gasto.id);
+        if (!row) throw customError(ErrorCode.GASTO_NOT_FOUND);
+
+        await this.movementsRepository.createGastoLog(gasto.id, MovementType.DELETE);
+        await this.#logEntidad(
+            gasto.financial_entity_id,
+            MovementType.DELETE,
+            `Gasto eliminado: "${gasto.name}"`,
+        );
+
+        return row;
+    }
+
+    async pausar(id, userId) {
+        return this.tx(async () => {
+            await this.#getOwnedWithOwner(id, userId);
+            const [sibling] = await this.gastosRepository.getSharedSibling(id, { includePendingApproval: true });
+            if (sibling) {
+                const editRequest = await this.edicionesCompartidasService.solicitarPausa(id, userId, true);
+                return { id: editRequest.purchase_id, requested: true, edit_request: editRequest };
+            }
+
+            await this.gastosRepository.lockPurchases([id]);
+            const [gasto] = await this.gastosRepository.getById(id);
+            if (!gasto) throw customError(ErrorCode.GASTO_NOT_FOUND);
+            await assertPausable([gasto], this.movementsRepository);
+
+            const row = await aplicarPausa(this.#pausaDeps(), gasto, { paused: true, userId });
+            return { id: row.id, requested: false };
+        });
+    }
+
+    #pausaDeps() {
+        return {
+            gastosRepository: this.gastosRepository,
+            movementsRepository: this.movementsRepository,
+            settlementRepository: this.settlementRepository,
+        };
+    }
+
+    async reanudar(id, userId) {
+        return this.tx(async () => {
+            const [gasto] = await this.gastosRepository.getByIdIncludingDeleted(id);
+            if (!gasto) throw customError(ErrorCode.GASTO_NOT_FOUND);
+
+            await this.#assertOwner(gasto, userId);
+            if (!isPaused(gasto)) throw customError(ErrorCode.GASTO_NO_PAUSADO);
+
+            const [sibling] = await this.gastosRepository.getSharedSibling(id, { includePaused: true });
+            if (sibling) {
+                const editRequest = await this.edicionesCompartidasService.solicitarPausa(id, userId, false);
+                return { id: editRequest.purchase_id, requested: true, edit_request: editRequest };
+            }
+
+            await this.gastosRepository.lockPurchases([id]);
+            await aplicarPausa(this.#pausaDeps(), gasto, { paused: false, userId });
+
+            return { ...(await this.getById(id, userId)), requested: false };
+        });
+    }
+
     async restaurar(id, userId) {
         return this.tx(async () => {
             const [gasto] = await this.gastosRepository.getByIdIncludingDeleted(id);
             if (!gasto) throw customError(ErrorCode.GASTO_NOT_FOUND);
 
             await this.#assertOwner(gasto, userId);
+            if (gasto.deleted && gasto.is_paused) throw customError(ErrorCode.GASTO_PAUSADO);
 
             const [estado] = await this.gastosRepository.getSharedState(id);
             if (estado?.was_shared) throw customError(ErrorCode.GASTO_COMPARTIDO_NO_RESTAURABLE);
@@ -630,6 +728,14 @@ export class GastosService {
                 MovementType.RESTORE,
                 `Gasto restaurado: "${gasto.name}"`,
             );
+            if (gasto.is_postponed) {
+                await this.movementsRepository.createGastoLog(id, MovementType.UNPOSTPONED);
+                await this.#logEntidad(
+                    gasto.financial_entity_id,
+                    MovementType.UNPOSTPONED,
+                    `Postergación quitada al restaurar: "${gasto.name}"`,
+                );
+            }
 
             return await this.getById(id, userId);
         });

@@ -200,4 +200,95 @@ describe("EdicionesCompartidasService", () => {
         expect(gastosRepository.update).not.toHaveBeenCalled();
         expect(edicionesRepository.resolve).toHaveBeenCalledWith(5, "REJECTED", RECEPTOR);
     });
+
+    describe("pausa compartida", () => {
+        const PAUSADO = { deleted: true, is_paused: true };
+
+        beforeEach(() => {
+            gastosRepository.pause = vi.fn(async (id) => [{ id }]);
+            gastosRepository.resume = vi.fn(async (id) => [{ id }]);
+            movementsRepository.getPendingReversalIds = vi.fn(async () => []);
+            service.settlementRepository = { removeFromOpenSessions: vi.fn(async () => []) };
+        });
+
+        it("pedir la pausa no pausa nada y avisa a la otra persona", async () => {
+            const request = await service.solicitarPausa(10, EMISOR, true);
+
+            expect(request.changes).toEqual({ paused: true });
+            expect(gastosRepository.pause).not.toHaveBeenCalled();
+            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(
+                10, "EDIT_REQUESTED", null, null, EMISOR, "Pausar el gasto",
+            );
+            expect(triggerCompartidos).toHaveBeenCalledWith(
+                RECEPTOR,
+                PusherEvent.EDICION_SOLICITADA,
+                expect.objectContaining({ purchaseId: 20, paused: true }),
+            );
+        });
+
+        it("no pide la pausa si la otra persona todavía no aceptó el gasto", async () => {
+            gastosRepository.getById.mockImplementation(async (id) => [
+                Number(id) === 10 ? GASTO : { ...COPIA, status: "PENDING_APPROVAL" },
+            ]);
+
+            await expect(service.solicitarPausa(10, EMISOR, true)).rejects.toMatchObject({
+                code: "GASTO_COMPARTIDO_NO_PAUSABLE",
+            });
+        });
+
+        it("no pide la pausa con pagos por confirmar en cualquiera de los dos lados", async () => {
+            gastosRepository.getById.mockImplementation(async (id) => [
+                Number(id) === 10 ? GASTO : { ...COPIA, pending_quotas: 1 },
+            ]);
+
+            await expect(service.solicitarPausa(10, EMISOR, true)).rejects.toMatchObject({
+                code: "GASTO_PAGOS_EN_CURSO",
+            });
+        });
+
+        it("al aprobar la pausa pausa los dos gastos y les quita la postergación", async () => {
+            edicionesRepository.getById.mockResolvedValue([{ ...PENDIENTE, changes: { paused: true } }]);
+            gastosRepository.getById.mockImplementation(async (id) => [
+                Number(id) === 10 ? { ...GASTO, is_postponed: true } : COPIA,
+            ]);
+
+            await service.aprobar(5, RECEPTOR);
+
+            expect(gastosRepository.getById).toHaveBeenCalledWith(10, { includePaused: false });
+            expect(gastosRepository.pause).toHaveBeenCalledWith(10);
+            expect(gastosRepository.pause).toHaveBeenCalledWith(20);
+            expect(gastosRepository.update).not.toHaveBeenCalled();
+            expect(service.settlementRepository.removeFromOpenSessions).toHaveBeenCalledWith([10]);
+            expect(service.settlementRepository.removeFromOpenSessions).toHaveBeenCalledWith([20]);
+            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(10, "UNPOSTPONED", null, null, RECEPTOR);
+            expect(edicionesRepository.resolve).toHaveBeenCalledWith(5, "APPROVED", RECEPTOR);
+            expect(triggerCompartidos).toHaveBeenCalledWith(
+                EMISOR,
+                PusherEvent.EDICION_APROBADA,
+                expect.objectContaining({ purchaseId: 10, paused: true }),
+            );
+        });
+
+        it("al aprobar la reanudación reanuda los dos gastos", async () => {
+            edicionesRepository.getById.mockResolvedValue([{ ...PENDIENTE, changes: { paused: false } }]);
+            gastosRepository.getById.mockImplementation(async (id) => [
+                Number(id) === 10 ? { ...GASTO, ...PAUSADO } : { ...COPIA, ...PAUSADO },
+            ]);
+
+            await service.aprobar(5, RECEPTOR);
+
+            expect(gastosRepository.resume).toHaveBeenCalledWith(10);
+            expect(gastosRepository.resume).toHaveBeenCalledWith(20);
+        });
+
+        it("no pide reanudar si alguno de los dos no está pausado", async () => {
+            gastosRepository.getById.mockImplementation(async (id) => [
+                Number(id) === 10 ? { ...GASTO, ...PAUSADO } : COPIA,
+            ]);
+
+            await expect(service.solicitarPausa(10, EMISOR, false)).rejects.toMatchObject({
+                code: "GASTO_NO_PAUSADO",
+            });
+        });
+    });
 });

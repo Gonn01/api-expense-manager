@@ -37,6 +37,20 @@ const CATALOG = Object.freeze({
             [PusherEvent.GASTO_POSTERGADO]: (who) => `${who} postergó un gasto compartido`,
             [PusherEvent.GASTO_POSTERGACION_QUITADA]: (who) => `${who} quitó la postergación de un gasto compartido`,
         },
+        pauseEvents: {
+            [PusherEvent.EDICION_SOLICITADA]: (who, paused) =>
+                paused
+                    ? `${who} pidió pausar un gasto compartido. Respondé en Compartidos`
+                    : `${who} pidió reanudar un gasto compartido. Respondé en Compartidos`,
+            [PusherEvent.EDICION_CANCELADA]: (who, paused) =>
+                paused
+                    ? `${who} canceló el pedido para pausar un gasto`
+                    : `${who} canceló el pedido para reanudar un gasto`,
+            [PusherEvent.EDICION_APROBADA]: (who, paused) =>
+                paused ? `${who} aceptó pausar el gasto` : `${who} aceptó reanudar el gasto`,
+            [PusherEvent.EDICION_RECHAZADA]: (who, paused) =>
+                paused ? `${who} rechazó pausar el gasto` : `${who} rechazó reanudar el gasto`,
+        },
     },
     en: {
         title: "Notifications",
@@ -70,6 +84,20 @@ const CATALOG = Object.freeze({
             [PusherEvent.GASTO_POSTERGADO]: (who) => `${who} postponed a shared expense`,
             [PusherEvent.GASTO_POSTERGACION_QUITADA]: (who) => `${who} removed the postponement of a shared expense`,
         },
+        pauseEvents: {
+            [PusherEvent.EDICION_SOLICITADA]: (who, paused) =>
+                paused
+                    ? `${who} asked to pause a shared expense. Reply in Shared`
+                    : `${who} asked to resume a shared expense. Reply in Shared`,
+            [PusherEvent.EDICION_CANCELADA]: (who, paused) =>
+                paused
+                    ? `${who} cancelled the request to pause an expense`
+                    : `${who} cancelled the request to resume an expense`,
+            [PusherEvent.EDICION_APROBADA]: (who, paused) =>
+                paused ? `${who} agreed to pause the expense` : `${who} agreed to resume the expense`,
+            [PusherEvent.EDICION_RECHAZADA]: (who, paused) =>
+                paused ? `${who} refused to pause the expense` : `${who} refused to resume the expense`,
+        },
     },
 });
 
@@ -91,8 +119,10 @@ export function buildPushMessage(event, data = {}, language = DEFAULT_LANGUAGE) 
         ? data.receiverName || texts.aUser
         : data.actorName || texts.otherPerson;
     const offer = data.offerDelete === true;
-    const body =
-        offer && event === PusherEvent.COMPARTIDO_DESVINCULADO
+    const renderPause = typeof data.paused === "boolean" ? texts.pauseEvents[event] : null;
+    const body = renderPause
+        ? renderPause(who, data.paused)
+        : offer && event === PusherEvent.COMPARTIDO_DESVINCULADO
             ? texts.deleteOffer(who)
             : offer && event === PusherEvent.ENTIDAD_ELIMINADA
               ? texts.entityDeleteOffer(who)

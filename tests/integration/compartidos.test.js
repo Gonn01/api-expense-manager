@@ -553,3 +553,94 @@ describe("baja de una entidad compartida", () => {
         expect(sentEvents.filter((e) => e.event === "entidad.eliminada")).toHaveLength(1);
     });
 });
+
+describe("pausa de un gasto compartido", () => {
+    async function pauseState() {
+        const rows = await executeQuery(
+            "SELECT id, deleted, is_paused FROM purchases WHERE id IN ($1, $2) ORDER BY id",
+            [shared.ownerExpense, shared.copyId],
+        );
+        return rows.map((r) => ({ deleted: r.deleted, is_paused: r.is_paused }));
+    }
+
+    it("pausar pide confirmación y al aprobarla se pausan los dos lados", async () => {
+        const pedido = await ana.post(`/gastos/${shared.ownerExpense}/pausar`);
+        expect(pedido.status).toBe(200);
+        expect(pedido.data.requested).toBe(true);
+        expect(pedido.data.edit_request.changes).toEqual({ paused: true });
+        expect(await pauseState()).toEqual([
+            { deleted: false, is_paused: false },
+            { deleted: false, is_paused: false },
+        ]);
+
+        const pendientes = await beto.get("/notificaciones/pendientes");
+        expect(JSON.stringify(pendientes.data)).toContain('"paused":true');
+
+        const aprobado = await beto.post(`/notificaciones/pendientes/ediciones/${pedido.data.edit_request.id}/aprobar`);
+        expect(aprobado.status).toBe(200);
+        expect(await pauseState()).toEqual([
+            { deleted: true, is_paused: true },
+            { deleted: true, is_paused: true },
+        ]);
+        expect(await countMovements(shared.ownerExpense, "PAUSED")).toBe(1);
+        expect(await countMovements(shared.copyId, "PAUSED")).toBe(1);
+
+        const pausados = await ana.get(`/entidades-financieras/${shared.ownerEntity}/gastos?estado=pausados`);
+        expect(pausados.data.items[0].paused_counterparty_name).toBe("Beto");
+        expect(pausados.data.items[0].pending_resume_request).toBeNull();
+    });
+
+    it("reanudar también pide confirmación", async () => {
+        const pausa = await ana.post(`/gastos/${shared.ownerExpense}/pausar`);
+        await beto.post(`/notificaciones/pendientes/ediciones/${pausa.data.edit_request.id}/aprobar`);
+
+        const pedido = await beto.post(`/gastos/${shared.copyId}/reanudar`);
+        expect(pedido.status).toBe(200);
+        expect(pedido.data.requested).toBe(true);
+
+        const pausados = await ana.get(`/entidades-financieras/${shared.ownerEntity}/gastos?estado=pausados`);
+        expect(pausados.data.items[0].pending_resume_request).toMatchObject({ requested_by_me: false });
+
+        const aprobado = await ana.post(`/notificaciones/pendientes/ediciones/${pedido.data.edit_request.id}/aprobar`);
+        expect(aprobado.status).toBe(200);
+        expect(await pauseState()).toEqual([
+            { deleted: false, is_paused: false },
+            { deleted: false, is_paused: false },
+        ]);
+        expect((await ana.get(`/gastos/${shared.ownerExpense}`)).data.was_shared).toBe(true);
+    });
+
+    it("rechazar la pausa deja los dos gastos activos", async () => {
+        const pedido = await ana.post(`/gastos/${shared.ownerExpense}/pausar`);
+
+        await beto.post(`/notificaciones/pendientes/ediciones/${pedido.data.edit_request.id}/rechazar`);
+
+        expect(await pauseState()).toEqual([
+            { deleted: false, is_paused: false },
+            { deleted: false, is_paused: false },
+        ]);
+    });
+
+    it("no se pide la pausa con un pago por confirmar", async () => {
+        await payAsAna();
+
+        expect((await ana.post(`/gastos/${shared.ownerExpense}/pausar`)).code).toBe("GASTO_PAGOS_EN_CURSO");
+    });
+
+    it("eliminar un lado pausado cierra el compartido y cancela el pedido de reanudación", async () => {
+        const pausa = await ana.post(`/gastos/${shared.ownerExpense}/pausar`);
+        await beto.post(`/notificaciones/pendientes/ediciones/${pausa.data.edit_request.id}/aprobar`);
+        const pedido = await beto.post(`/gastos/${shared.copyId}/reanudar`);
+
+        expect((await ana.delete(`/gastos/${shared.ownerExpense}`)).status).toBe(200);
+
+        const [request] = await executeQuery("SELECT status FROM purchase_edit_requests WHERE id = $1", [
+            pedido.data.edit_request.id,
+        ]);
+        expect(request.status).toBe("CANCELLED");
+
+        const reanudado = await beto.post(`/gastos/${shared.copyId}/reanudar`);
+        expect(reanudado.status).toBe(200);
+        expect(reanudado.data.requested).toBe(false);
+    });
+});

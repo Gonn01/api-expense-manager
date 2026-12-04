@@ -143,6 +143,36 @@ export class GastosController {
         }
     }
 
+    pausar = async (req, res) => {
+        try {
+            const { id } = req.params;
+            const { userId } = req.session;
+            const data = await this.gastosService.pausar(id, userId);
+
+            res.json({
+                message: data.requested ? "Pedido de pausa enviado" : "Gasto pausado correctamente",
+                data,
+            });
+        } catch (err) {
+            return handleError(res, err);
+        }
+    }
+
+    reanudar = async (req, res) => {
+        try {
+            const { id } = req.params;
+            const { userId } = req.session;
+            const data = await this.gastosService.reanudar(id, userId);
+
+            res.json({
+                message: data.requested ? "Pedido de reanudación enviado" : "Gasto reanudado correctamente",
+                data,
+            });
+        } catch (err) {
+            return handleError(res, err);
+        }
+    }
+
     compartir = async (req, res) => {
         try {
             const { id } = req.params;

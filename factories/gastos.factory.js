@@ -7,6 +7,7 @@ import { SettlementRepository } from "../repositories/settlement.repository.js";
 import { EdicionesCompartidasRepository } from "../repositories/ediciones-compartidas.repository.js";
 import { GastosService } from "../services/gastos.service.js";
 import { PagosCompartidosService } from "../services/pagos-compartidos.service.js";
+import { EdicionesCompartidasService } from "../services/ediciones-compartidas.service.js";
 
 export function makeGastosService() {
     const gastosRepository = new GastosRepository();
@@ -14,12 +15,20 @@ export function makeGastosService() {
     const entidadesFinancierasRepository = new EntidadesFinancierasRepository();
     const categoriasRepository = new CategoriasRepository();
     const settlementRepository = new SettlementRepository();
+    const edicionesRepository = new EdicionesCompartidasRepository();
 
     const pagosCompartidosService = new PagosCompartidosService({
         gastosRepository,
         movementsRepository,
         settlementRepository,
-        edicionesRepository: new EdicionesCompartidasRepository(),
+        edicionesRepository,
+    });
+
+    const edicionesCompartidasService = new EdicionesCompartidasService({
+        edicionesRepository,
+        gastosRepository,
+        movementsRepository,
+        settlementRepository,
     });
 
     return new GastosService({
@@ -29,7 +38,8 @@ export function makeGastosService() {
         categoriasRepository,
         settlementRepository,
         pagosCompartidosService,
-        edicionesRepository: new EdicionesCompartidasRepository(),
+        edicionesRepository,
+        edicionesCompartidasService,
     });
 }
 

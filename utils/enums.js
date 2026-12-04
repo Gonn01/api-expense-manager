@@ -7,6 +7,8 @@ export const MovementType = Object.freeze({
     REFUND: 'REFUND',
     DELETE: 'DELETE',
     RESTORE: 'RESTORE',
+    PAUSED: 'PAUSED',
+    RESUMED: 'RESUMED',
     EDITED: 'EDITED',
     POSTPONED: 'POSTPONED',
     UNPOSTPONED: 'UNPOSTPONED',
@@ -78,6 +80,7 @@ export const EntityExpenseState = Object.freeze({
     ACTIVOS: 'activos',
     FINALIZADOS: 'finalizados',
     ELIMINADOS: 'eliminados',
+    PAUSADOS: 'pausados',
 });
 
 export const ExpenseType = Object.freeze({

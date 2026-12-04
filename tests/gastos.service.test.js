@@ -24,6 +24,7 @@ function makeGasto(overrides = {}) {
         pending_quotas: 0,
         amount_per_quota: 100,
         is_postponed: false,
+        status: "ACTIVE",
         ...overrides,
     };
 }
@@ -54,6 +55,9 @@ describe("GastosService", () => {
             update: vi.fn(async () => [gasto]),
             delete: vi.fn(async () => [{ id: gasto.id }]),
             restore: vi.fn(async () => [{ id: gasto.id }]),
+            pause: vi.fn(async () => [{ id: gasto.id }]),
+            resume: vi.fn(async () => [{ id: gasto.id }]),
+            deletePaused: vi.fn(async () => [{ id: gasto.id }]),
             setPostponed: vi.fn(async () => [gasto]),
             setFavorite: vi.fn(async () => [gasto]),
             getSharedSibling: vi.fn(async () => []),
@@ -87,6 +91,7 @@ describe("GastosService", () => {
             revertPaymentsByIds: vi.fn(async (ids) => ids.map((id) => ({ id, amount: 100, purchase_id: 10 }))),
             getPaymentById: vi.fn(async (id) => [{ id: Number(id), purchase_id: 10, movement_type: "PAYMENT", amount: 100 }]),
             getPendingPaymentsByPurchases: vi.fn(async () => []),
+            getPendingReversalIds: vi.fn(async () => []),
         };
         entidadesFinancierasRepository = {
             lockEntities: vi.fn().mockResolvedValue([]),
@@ -103,6 +108,8 @@ describe("GastosService", () => {
             getOpenSession: vi.fn(async () => null),
             upsertItem: vi.fn(),
             removeItem: vi.fn(),
+            removeItems: vi.fn(),
+            removeFromOpenSessions: vi.fn(async () => []),
             hasItem: vi.fn(async () => false),
             upsertItems: vi.fn(),
         };
@@ -124,6 +131,7 @@ describe("GastosService", () => {
             update: (userId) => service.update(10, userId, { name: "Otro", amount: 500, fixed_expense: false, type: "EGRESO", category_ids: [1] }),
             delete: (userId) => service.delete(10, userId),
             restaurar: (userId) => service.restaurar(10, userId),
+            pausar: (userId) => service.pausar(10, userId),
             postergarGasto: (userId) => service.postergarGasto(10, userId, true),
             marcarFavorito: (userId) => service.marcarFavorito(10, userId, true),
             actualizarCategorias: (userId) => service.actualizarCategorias(10, userId, [1]),
@@ -140,6 +148,8 @@ describe("GastosService", () => {
                 expect(gastosRepository.update).not.toHaveBeenCalled();
                 expect(gastosRepository.delete).not.toHaveBeenCalled();
                 expect(gastosRepository.restore).not.toHaveBeenCalled();
+                expect(gastosRepository.pause).not.toHaveBeenCalled();
+                expect(gastosRepository.resume).not.toHaveBeenCalled();
                 expect(gastosRepository.setPostponed).not.toHaveBeenCalled();
                 expect(gastosRepository.setFavorite).not.toHaveBeenCalled();
                 expect(categoriasRepository.setCategoriasForGasto).not.toHaveBeenCalled();
@@ -821,6 +831,160 @@ describe("GastosService", () => {
                 status: 409,
             });
             expect(gastosRepository.restore).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("pausar y reanudar", () => {
+        it("pausa un gasto activo y lo registra en el historial", async () => {
+            const result = await service.pausar(10, OWNER);
+
+            expect(result).toEqual({ id: 10, requested: false });
+            expect(gastosRepository.pause).toHaveBeenCalledWith(10);
+            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(10, "PAUSED", null, null, OWNER);
+            expect(movementsRepository.createEntidadLog).toHaveBeenCalledWith(7, "PAUSED", 'Gasto pausado: "Netflix"');
+        });
+
+        it("lo saca de toda sesión de hacer cuentas abierta", async () => {
+            await service.pausar(10, OWNER);
+
+            expect(settlementRepository.removeFromOpenSessions).toHaveBeenCalledWith([10]);
+        });
+
+        it("pausar quita la postergación y lo registra", async () => {
+            gasto = makeGasto({ is_postponed: true });
+
+            await service.pausar(10, OWNER);
+
+            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(10, "UNPOSTPONED", null, null, OWNER);
+            expect(movementsRepository.createEntidadLog).toHaveBeenCalledWith(
+                7,
+                "UNPOSTPONED",
+                'Postergación quitada al pausar: "Netflix"',
+            );
+        });
+
+        it("un gasto compartido no se pausa: pide confirmación a la otra persona", async () => {
+            const editRequest = { id: 3, purchase_id: 10, changes: { paused: true } };
+            const solicitarPausa = vi.fn(async () => editRequest);
+            service.edicionesCompartidasService = { solicitarPausa };
+            gastosRepository.getSharedSibling.mockResolvedValue([{ sibling_id: 20, counterparty_user_id: INTRUSO }]);
+
+            const result = await service.pausar(10, OWNER);
+
+            expect(solicitarPausa).toHaveBeenCalledWith(10, OWNER, true);
+            expect(result).toEqual({ id: 10, requested: true, edit_request: editRequest });
+            expect(gastosRepository.pause).not.toHaveBeenCalled();
+        });
+
+        it("un gasto compartido pausado pide confirmación para reanudarse", async () => {
+            gasto = makeGasto({ deleted: true, is_paused: true });
+            const solicitarPausa = vi.fn(async () => ({ id: 3, purchase_id: 10, changes: { paused: false } }));
+            service.edicionesCompartidasService = { solicitarPausa };
+            gastosRepository.getSharedSibling.mockResolvedValue([{ sibling_id: 20, counterparty_user_id: INTRUSO }]);
+
+            const result = await service.reanudar(10, OWNER);
+
+            expect(gastosRepository.getSharedSibling).toHaveBeenCalledWith(10, { includePaused: true });
+            expect(solicitarPausa).toHaveBeenCalledWith(10, OWNER, false);
+            expect(result.requested).toBe(true);
+            expect(gastosRepository.resume).not.toHaveBeenCalled();
+        });
+
+        it("no pausa un gasto con pagos o reversiones por confirmar", async () => {
+            gasto = makeGasto({ pending_quotas: 1 });
+            await expect(service.pausar(10, OWNER)).rejects.toMatchObject({ code: "GASTO_PAGOS_EN_CURSO", status: 409 });
+
+            gasto = makeGasto();
+            movementsRepository.getPendingReversalIds.mockResolvedValue([{ id: 500 }]);
+            await expect(service.pausar(10, OWNER)).rejects.toMatchObject({ code: "GASTO_PAGOS_EN_CURSO" });
+            expect(gastosRepository.pause).not.toHaveBeenCalled();
+        });
+
+        it("no pausa un gasto con todas sus cuotas pagas", async () => {
+            gasto = makeGasto({ payed_quotas: 3 });
+
+            await expect(service.pausar(10, OWNER)).rejects.toMatchObject({ code: "GASTO_PAGADO_NO_PAUSABLE" });
+            expect(gastosRepository.pause).not.toHaveBeenCalled();
+        });
+
+        it("reanuda un gasto pausado", async () => {
+            gasto = makeGasto({ deleted: true, is_paused: true });
+
+            await service.reanudar(10, OWNER);
+
+            expect(gastosRepository.resume).toHaveBeenCalledWith(10);
+            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(10, "RESUMED", null, null, OWNER);
+        });
+
+        it("no reanuda un gasto que no está pausado", async () => {
+            gasto = makeGasto({ deleted: true, is_paused: false });
+
+            await expect(service.reanudar(10, OWNER)).rejects.toMatchObject({ code: "GASTO_NO_PAUSADO" });
+            expect(gastosRepository.resume).not.toHaveBeenCalled();
+        });
+
+        it("no reanuda un gasto pausado ajeno", async () => {
+            gasto = makeGasto({ deleted: true, is_paused: true });
+
+            await expect(service.reanudar(10, INTRUSO)).rejects.toMatchObject({ code: "NO_AUTORIZADO" });
+            expect(gastosRepository.resume).not.toHaveBeenCalled();
+        });
+
+        it("ver el detalle de un gasto pausado propio avisa que está pausado", async () => {
+            const pausado = makeGasto({ deleted: true, is_paused: true });
+            gastosRepository.getById.mockResolvedValue([]);
+            gastosRepository.getByIdIncludingDeleted.mockResolvedValue([pausado]);
+
+            await expect(service.getById(10, OWNER)).rejects.toMatchObject({ code: "GASTO_EN_PAUSA", status: 404 });
+            await expect(service.getById(10, INTRUSO)).rejects.toMatchObject({ code: "GASTO_NOT_FOUND" });
+        });
+
+        it("un gasto pausado no se restaura, se reanuda", async () => {
+            gasto = makeGasto({ deleted: true, is_paused: true });
+
+            await expect(service.restaurar(10, OWNER)).rejects.toMatchObject({ code: "GASTO_PAUSADO" });
+            expect(gastosRepository.restore).not.toHaveBeenCalled();
+        });
+
+        it("eliminar un gasto pausado lo pasa a eliminados", async () => {
+            gasto = makeGasto({ deleted: true, is_paused: true });
+
+            await service.delete(10, OWNER);
+
+            expect(gastosRepository.deletePaused).toHaveBeenCalledWith(10);
+            expect(gastosRepository.delete).not.toHaveBeenCalled();
+            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(10, "DELETE");
+        });
+
+        it("eliminar un gasto pausado compartido cierra el compartido", async () => {
+            gasto = makeGasto({ deleted: true, is_paused: true });
+            const cerrarCompartido = vi.fn(async () => null);
+            service.pagosCompartidosService = { cerrarCompartido };
+
+            await service.delete(10, OWNER);
+
+            expect(cerrarCompartido).toHaveBeenCalledWith(10, OWNER, { ofrecerEliminar: true });
+        });
+
+        it("eliminar un gasto lo saca de toda sesión de hacer cuentas abierta", async () => {
+            gasto = makeGasto({ deleted: false });
+
+            await service.delete(10, OWNER);
+
+            expect(settlementRepository.removeFromOpenSessions).toHaveBeenCalledWith([10]);
+        });
+
+        it("restaurar un gasto eliminado quita su postergación", async () => {
+            gasto = makeGasto({ deleted: true, is_paused: false, is_postponed: true });
+
+            await service.restaurar(10, OWNER);
+
+            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(10, "UNPOSTPONED");
+            expect(movementsRepository.createEntidadLog).toHaveBeenCalledWith(
+                7,
+                "UNPOSTPONED",
+                'Postergación quitada al restaurar: "Netflix"',
+            );
         });
     });
 

@@ -71,6 +71,15 @@ describe("buildPushMessage", () => {
         );
     });
 
+    it("distingue los pedidos de pausa y reanudación de una edición", () => {
+        expect(buildPushMessage(PusherEvent.EDICION_SOLICITADA, { actorName: "Ana", paused: true }).body).toBe(
+            "Ana pidió pausar un gasto compartido. Respondé en Compartidos",
+        );
+        expect(buildPushMessage(PusherEvent.EDICION_APROBADA, { actorName: "Ana", paused: false }, "en").body).toBe(
+            "Ana agreed to resume the expense",
+        );
+    });
+
     it("devuelve null para un evento desconocido", () => {
         expect(buildPushMessage("otro.evento", {}, "es")).toBeNull();
     });

@@ -115,6 +115,9 @@ export class EntidadesFinancierasService {
       const vigentes = desvinculados.length ? await this.gastosRepository.getByIds(desvinculados) : [];
       await this.movementsRepository.createGastoLogs([
         ...restoredIds.map((gastoId) => ({ gastoId, movementType: MovementType.RESTORE })),
+        ...restored
+          .filter((g) => g.was_postponed)
+          .map((g) => ({ gastoId: g.id, movementType: MovementType.UNPOSTPONED })),
         ...vigentes.map((g) => ({ gastoId: g.id, movementType: MovementType.UNSHARED, createdByUserId: userId })),
       ]);
       await this.movementsRepository.createEntidadLog(id, MovementType.ENTITY_RESTORED);
@@ -147,7 +150,7 @@ export class EntidadesFinancierasService {
       pending_count: gastosPendientes.length,
       counts: toStateCounts(counts),
       fixed_count: counts
-        .filter((row) => row.estado !== EntityExpenseState.ELIMINADOS)
+        .filter((row) => row.estado !== EntityExpenseState.ELIMINADOS && row.estado !== EntityExpenseState.PAUSADOS)
         .reduce((total, row) => total + Number(row.fixed ?? 0), 0),
     };
   }

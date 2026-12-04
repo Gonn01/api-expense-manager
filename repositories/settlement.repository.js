@@ -75,6 +75,19 @@ export class SettlementRepository {
         );
     }
 
+    async removeFromOpenSessions(purchaseIds) {
+        const ids = [...new Set(purchaseIds.map(Number))].filter(Number.isFinite);
+        if (!ids.length) return [];
+        const placeholders = ids.map((_, i) => `$${i + 1}`).join(", ");
+        return await executeQuery(
+            `DELETE FROM settlement_session_items i
+             USING settlement_sessions s
+             WHERE s.id = i.session_id AND s.status = 'OPEN' AND i.purchase_id IN (${placeholders})
+             RETURNING i.purchase_id`,
+            ids,
+        );
+    }
+
     async removeItems(sessionId, purchaseIds) {
         if (!purchaseIds.length) return [];
         const placeholders = purchaseIds.map((_, i) => `$${i + 2}`).join(", ");

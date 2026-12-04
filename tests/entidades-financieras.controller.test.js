@@ -228,7 +228,7 @@ describe("EntidadesFinancierasController", () => {
 
         const invalidos = {
             "after sin estado": { after: "4" },
-            "estado desconocido": { estado: "pausados" },
+            "estado desconocido": { estado: "archivados" },
             "limit no numérico": { estado: "activos", limit: "abc" },
             "after cero": { estado: "activos", after: "0" },
             "moneda inválida": { estado: "activos", currency: "XXX" },

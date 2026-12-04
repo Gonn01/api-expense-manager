@@ -61,7 +61,7 @@ describe("gastos de una entidad por pestaña", () => {
 
         expect(pages).toHaveLength(3);
         expect(ids(pages)).toEqual(activos);
-        expect(pages[0].counts).toEqual({ activos: 6, finalizados: 1, eliminados: 1 });
+        expect(pages[0].counts).toEqual({ activos: 6, finalizados: 1, eliminados: 1, pausados: 0 });
         expect(pages[1]).not.toHaveProperty("counts");
     });
 
@@ -73,7 +73,7 @@ describe("gastos de una entidad por pestaña", () => {
         expect(finalizados.data.items.map((g) => Number(g.id))).toEqual([finalizado]);
         expect(eliminados.data.items.map((g) => Number(g.id))).toEqual([eliminado]);
         expect(eliminados.data.items[0].can_restore).toBe(true);
-        expect(detalle.data.counts).toEqual({ activos: 6, finalizados: 1, eliminados: 1 });
+        expect(detalle.data.counts).toEqual({ activos: 6, finalizados: 1, eliminados: 1, pausados: 0 });
         expect(detalle.data.fixed_count).toBe(1);
         expect(detalle.data).not.toHaveProperty("gastos_activos");
         expect(detalle.data).not.toHaveProperty("movements");
@@ -88,7 +88,7 @@ describe("gastos de una entidad por pestaña", () => {
         );
 
         expect(ids(pages)).toEqual([activos[0], activos[3]]);
-        expect(pages[0].counts).toEqual({ activos: 2, finalizados: 1, eliminados: 0 });
+        expect(pages[0].counts).toEqual({ activos: 2, finalizados: 1, eliminados: 0, pausados: 0 });
     });
 
     it("trata los comodines de la búsqueda como texto", async () => {
@@ -105,7 +105,7 @@ describe("gastos de una entidad por pestaña", () => {
         expect(Number(response.data.activos.next_after)).toBe(activos[1]);
         expect(idsDe(response.data.finalizados)).toEqual([finalizado]);
         expect(idsDe(response.data.eliminados)).toEqual([eliminado]);
-        expect(response.data.counts).toEqual({ activos: 6, finalizados: 1, eliminados: 1 });
+        expect(response.data.counts).toEqual({ activos: 6, finalizados: 1, eliminados: 1, pausados: 0 });
 
         const siguiente = await ana.get(
             `/entidades-financieras/${entity}/gastos?estado=activos&limit=2&after=${response.data.activos.next_after}`,

@@ -17,6 +17,8 @@ router.post("/:id/settle-quota", controller.settleQuota);
 router.post("/:id/refund-cuota", controller.refundCuota);
 router.post("/:id/pagos/:movementId/revertir", controller.revertirPago);
 router.post("/:id/restaurar", controller.restaurar);
+router.post("/:id/pausar", controller.pausar);
+router.post("/:id/reanudar", controller.reanudar);
 router.post("/:id/compartir", controller.compartir);
 router.post("/settle-lote", controller.settleQuotasLote);
 

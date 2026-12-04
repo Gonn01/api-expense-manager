@@ -24,6 +24,9 @@ export async function ensureGastosSchema() {
     ["purchases.is_postponed", `
       ALTER TABLE purchases ADD COLUMN IF NOT EXISTS is_postponed BOOLEAN NOT NULL DEFAULT false
     `],
+    ["purchases.is_paused", `
+      ALTER TABLE purchases ADD COLUMN IF NOT EXISTS is_paused BOOLEAN NOT NULL DEFAULT false
+    `],
     ["purchases.is_favorite", `
       ALTER TABLE purchases ADD COLUMN IF NOT EXISTS is_favorite BOOLEAN NOT NULL DEFAULT false
     `],
@@ -49,7 +52,7 @@ export async function ensureGastosSchema() {
     }
   }
 
-  for (const value of ["PENDING_PAYMENT", "EDITED", "RESTORE", "DELETE"]) {
+  for (const value of ["PENDING_PAYMENT", "EDITED", "RESTORE", "DELETE", "PAUSED", "RESUMED"]) {
     try {
       await ensureMovementTypeValue(value);
     } catch (err) {
@@ -94,6 +97,7 @@ async function ensureMovementTypeValue(value) {
 }
 
 const ENTITY_EXPENSE_STATE_SQL = `(CASE
+  WHEN p.deleted = true AND p.is_paused = true THEN 'pausados'
   WHEN p.deleted = true THEN 'eliminados'
   WHEN p.status <> 'ACTIVE' THEN NULL
   WHEN p.fixed_expense = true
@@ -105,7 +109,21 @@ END)`;
 const CAN_RESTORE_FIELD = `NOT (p.shared_from_id IS NOT NULL
   OR EXISTS (SELECT 1 FROM purchases c WHERE c.shared_from_id = p.id)) AS can_restore`;
 
-export const escapeLike = (text) => String(text).replace(/[\\%_]/g, (char) => `\\${char}`);
+const PAUSED_SHARE_FIELDS = `(SELECT cp.name
+   FROM purchases sib
+   LEFT JOIN financial_entities sfe ON sfe.id = sib.financial_entity_id
+   LEFT JOIN users cp
+     ON cp.id = CASE WHEN p.shared_from_id IS NULL THEN sib.receiver_user_id ELSE sfe.user_id END
+   WHERE sib.is_paused = true
+     AND ((p.shared_from_id IS NULL AND sib.shared_from_id = p.id)
+       OR (p.shared_from_id IS NOT NULL AND sib.id = p.shared_from_id))
+   LIMIT 1) AS paused_counterparty_name,
+  (SELECT json_build_object('id', r.id, 'requested_by_me', r.purchase_id = p.id)
+   FROM purchase_edit_requests r
+   WHERE r.status = 'PENDING' AND (r.purchase_id = p.id OR r.sibling_purchase_id = p.id)
+   LIMIT 1) AS pending_resume_request`;
+
+export const escapeLike =(text) => String(text).replace(/[\\%_]/g, (char) => `\\${char}`);
 
 function entityExpenseFilterSql({ query = null, currency = null, type = null, fixed = null, from = null, to = null } = {}, params) {
   const clauses = [];
@@ -122,6 +140,12 @@ function entityExpenseFilterSql({ query = null, currency = null, type = null, fi
   return clauses.map((clause) => `AND ${clause}`).join(" ");
 }
 
+function visibleCondition(alias, includePaused) {
+  return includePaused
+    ? `(${alias}.deleted = false OR ${alias}.is_paused = true)`
+    : `${alias}.deleted = false`;
+}
+
 function siblingStatusCondition(includePendingApproval) {
   return includePendingApproval
     ? "sib.status IN ('ACTIVE', 'PENDING_APPROVAL')"
@@ -129,11 +153,11 @@ function siblingStatusCondition(includePendingApproval) {
 }
 
 export class GastosRepository {
-  async getById(id) {
+  async getById(id, { includePaused = false } = {}) {
     return await executeQuery(
       `SELECT p.*, ${CALCULATED_FIELDS}
        FROM purchases p
-       WHERE p.id = $1 AND p.deleted = false`,
+       WHERE p.id = $1 AND ${visibleCondition("p", includePaused)}`,
       [id]
     );
   }
@@ -162,7 +186,7 @@ export class GastosRepository {
     );
   }
 
-  async getByIdsWithOwner(ids, userId) {
+  async getByIdsWithOwner(ids, userId, { includePaused = false } = {}) {
     if (!ids.length) return [];
     const placeholders = ids.map((_, i) => `$${i + 2}`).join(", ");
     return await executeQuery(
@@ -170,7 +194,7 @@ export class GastosRepository {
        FROM purchases p
        LEFT JOIN financial_entities fe
               ON fe.id = p.financial_entity_id AND fe.user_id = $1 AND fe.deleted = false
-       WHERE p.deleted = false AND p.id IN (${placeholders})`,
+       WHERE ${visibleCondition("p", includePaused)} AND p.id IN (${placeholders})`,
       [userId, ...ids]
     );
   }
@@ -187,7 +211,7 @@ export class GastosRepository {
   async getEntityExpensesPage(entidadId, { estado, filters = {}, after = null, limit }) {
     const params = [entidadId, estado];
     const filterSql = entityExpenseFilterSql(filters, params);
-    const descending = estado === EntityExpenseState.ELIMINADOS;
+    const descending = estado === EntityExpenseState.ELIMINADOS || estado === EntityExpenseState.PAUSADOS;
     const direction = descending ? "DESC" : "ASC";
     params.push(after);
     const afterParam = `$${params.length}::bigint`;
@@ -204,6 +228,7 @@ export class GastosRepository {
                OR (p.shared_from_id IS NOT NULL AND sib.id = p.shared_from_id))
           ) AS counterparty_pending_quotas,
           ${descending ? `${CAN_RESTORE_FIELD},` : ""}
+          ${estado === EntityExpenseState.PAUSADOS ? `${PAUSED_SHARE_FIELDS},` : ""}
           COALESCE(
             (SELECT json_agg(json_build_object('id', c.id, 'name', c.name, 'color', c.color))
              FROM purchases_categories pc
@@ -269,7 +294,36 @@ export class GastosRepository {
 
   async restore(id) {
     return await executeQuery(
-      `UPDATE purchases SET deleted = false, deleted_with_entity = false WHERE id = $1 AND deleted = true RETURNING id`,
+      `UPDATE purchases SET deleted = false, deleted_with_entity = false, is_postponed = false
+       WHERE id = $1 AND deleted = true AND is_paused = false
+       RETURNING id`,
+      [id]
+    );
+  }
+
+  async pause(id) {
+    return await executeQuery(
+      `UPDATE purchases SET deleted = true, is_paused = true, deleted_with_entity = false, is_postponed = false
+       WHERE id = $1 AND deleted = false
+       RETURNING id`,
+      [id]
+    );
+  }
+
+  async resume(id) {
+    return await executeQuery(
+      `UPDATE purchases SET deleted = false, is_paused = false
+       WHERE id = $1 AND deleted = true AND is_paused = true
+       RETURNING id`,
+      [id]
+    );
+  }
+
+  async deletePaused(id) {
+    return await executeQuery(
+      `UPDATE purchases SET is_paused = false
+       WHERE id = $1 AND deleted = true AND is_paused = true
+       RETURNING id`,
       [id]
     );
   }
@@ -341,9 +395,16 @@ export class GastosRepository {
 
   async restoreByEntidad(entidadId) {
     return await executeQuery(
-      `UPDATE purchases SET deleted = false, deleted_with_entity = false, status = 'ACTIVE'
-       WHERE financial_entity_id = $1 AND deleted = true AND deleted_with_entity = true
-       RETURNING id`,
+      `WITH previous AS (
+         SELECT id, is_postponed FROM purchases
+         WHERE financial_entity_id = $1 AND deleted = true AND deleted_with_entity = true
+         FOR UPDATE
+       )
+       UPDATE purchases p
+       SET deleted = false, deleted_with_entity = false, status = 'ACTIVE', is_postponed = false
+       FROM previous
+       WHERE p.id = previous.id
+       RETURNING p.id, p.name, previous.is_postponed AS was_postponed`,
       [entidadId]
     );
   }
@@ -559,7 +620,7 @@ export class GastosRepository {
     );
   }
 
-  async getSharedSibling(purchaseId, { includePendingApproval = false } = {}) {
+  async getSharedSibling(purchaseId, { includePendingApproval = false, includePaused = false } = {}) {
     return await executeQuery(
       `SELECT
           sib.id AS sibling_id,
@@ -570,12 +631,12 @@ export class GastosRepository {
        JOIN purchases sib
          ON ((p.shared_from_id IS NULL AND sib.shared_from_id = p.id)
           OR (p.shared_from_id IS NOT NULL AND sib.id = p.shared_from_id))
-        AND sib.deleted = false
+        AND ${visibleCondition("sib", includePaused)}
         AND ${siblingStatusCondition(includePendingApproval)}
        LEFT JOIN financial_entities fe ON fe.id = sib.financial_entity_id
        LEFT JOIN users cp
          ON cp.id = CASE WHEN p.shared_from_id IS NULL THEN sib.receiver_user_id ELSE fe.user_id END
-       WHERE p.id = $1 AND p.deleted = false
+       WHERE p.id = $1 AND ${visibleCondition("p", includePaused)}
        LIMIT 1`,
       [purchaseId]
     );
@@ -603,7 +664,7 @@ export class GastosRepository {
        LEFT JOIN purchases sib
          ON ((p.shared_from_id IS NULL AND sib.shared_from_id = p.id)
           OR (p.shared_from_id IS NOT NULL AND sib.id = p.shared_from_id))
-        AND sib.deleted = false
+        AND (sib.deleted = false OR (p.is_paused = true AND sib.is_paused = true))
        LEFT JOIN financial_entities fe ON fe.id = sib.financial_entity_id
        LEFT JOIN users cp
          ON cp.id = CASE WHEN p.shared_from_id IS NULL THEN sib.receiver_user_id ELSE fe.user_id END
