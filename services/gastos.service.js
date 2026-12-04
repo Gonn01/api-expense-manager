@@ -230,6 +230,7 @@ export class GastosService {
         for (const gasto of rows) {
             if (this.#sinAceptar(gasto)) errores.set(Number(gasto.id), ErrorCode.GASTO_NO_ACTIVO);
             else if (this.#isFullyPaid(gasto)) errores.set(Number(gasto.id), ErrorCode.GASTO_YA_SALDADO);
+            else if (gasto.is_postponed) errores.set(Number(gasto.id), ErrorCode.GASTO_POSTERGADO);
             else if (this.#cuotasCubiertas(gasto)) errores.set(Number(gasto.id), ErrorCode.GASTO_CUOTAS_CUBIERTAS);
         }
         return errores;
@@ -896,9 +897,11 @@ export class GastosService {
             if (value === current.is_postponed) return current;
 
             const type = value ? MovementType.POSTPONED : MovementType.UNPOSTPONED;
+            const session = value ? await this.getOpenSettlementSession(userId) : null;
             const [[row]] = await Promise.all([
                 this.gastosRepository.setPostponed(id, value),
                 this.movementsRepository.createGastoLog(id, type),
+                session ? this.settlementRepository.removeItem(session.id, id) : null,
             ]);
 
             entidadLog = [

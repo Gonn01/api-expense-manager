@@ -408,6 +408,24 @@ describe("GastosService", () => {
             expect(movementsRepository.createGastoLog).not.toHaveBeenCalled();
         });
 
+        it("con sesión abierta, marcar un gasto postergado responde GASTO_POSTERGADO sin quitarle la postergación", async () => {
+            gasto = makeGasto({ is_postponed: true });
+            settlementRepository.getOpenSession.mockResolvedValue({ id: 5 });
+
+            await expect(service.settleQuota(10, OWNER)).rejects.toMatchObject({ code: "GASTO_POSTERGADO" });
+
+            expect(gastosRepository.setPostponed).not.toHaveBeenCalled();
+            expect(movementsRepository.createGastoLog).not.toHaveBeenCalledWith(10, "UNPOSTPONED");
+            expect(settlementRepository.upsertItem).not.toHaveBeenCalled();
+        });
+
+        it("un gasto sin postergar no registra despostergación al pagarlo", async () => {
+            await service.settleQuota(10, OWNER, { direct: true });
+
+            expect(gastosRepository.setPostponed).not.toHaveBeenCalled();
+            expect(movementsRepository.createGastoLog).not.toHaveBeenCalledWith(10, "UNPOSTPONED");
+        });
+
         it("un gasto fijo admite pagos aunque supere su cantidad de cuotas", async () => {
             gasto = makeGasto({ fixed_expense: true, number_of_quotas: 0, payed_quotas: 8 });
 
@@ -1120,6 +1138,44 @@ describe("GastosService", () => {
             gasto = makeGasto({ fixed_expense: true, number_of_quotas: 1, payed_quotas: 5 });
 
             await expect(service.postergarGasto(10, OWNER, true)).resolves.toBeDefined();
+        });
+
+        it("con una sesión abierta, postergar quita la marca del gasto", async () => {
+            settlementRepository.getOpenSession.mockResolvedValue({ id: 5 });
+
+            await service.postergarGasto(10, OWNER, true);
+
+            expect(settlementRepository.removeItem).toHaveBeenCalledWith(5, 10);
+        });
+
+        it("sin sesión abierta, postergar no toca ninguna sesión", async () => {
+            await service.postergarGasto(10, OWNER, true);
+
+            expect(settlementRepository.removeItem).not.toHaveBeenCalled();
+        });
+
+        it("quitar la postergación no desmarca nada", async () => {
+            gasto = makeGasto({ is_postponed: true });
+            settlementRepository.getOpenSession.mockResolvedValue({ id: 5 });
+
+            await service.postergarGasto(10, OWNER, false);
+
+            expect(settlementRepository.removeItem).not.toHaveBeenCalled();
+            expect(gastosRepository.setPostponed).toHaveBeenCalledWith(10, false);
+        });
+
+        it("un gasto postergado no se puede marcar desde la sesión", async () => {
+            gasto = makeGasto({ is_postponed: true });
+
+            const errores = await service.errorDeMarcado([10], OWNER);
+
+            expect(errores.get(10)).toBe("GASTO_POSTERGADO");
+        });
+
+        it("un gasto sin postergar se puede marcar", async () => {
+            const errores = await service.errorDeMarcado([10], OWNER);
+
+            expect(errores.has(10)).toBe(false);
         });
     });
 

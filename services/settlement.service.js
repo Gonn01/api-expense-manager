@@ -1,7 +1,8 @@
 import { customError, ErrorCode } from "../utils/errors.js";
 import { MovementType } from "../utils/enums.js";
-import { withTransaction } from "../db.js";
+import { withTransaction, bestEffort } from "../db.js";
 import { pageSize, takePage } from "../utils/pagination.js";
+import { logRed } from "../utils/logs_custom.js";
 
 const ESTADOS_CONFIRMADOS = new Set(["aprobado", "pagado", "reversion_pendiente"]);
 const UNIQUE_VIOLATION = "23505";
@@ -73,6 +74,27 @@ export class SettlementService {
         this.gastosService = gastosService;
         this.movementsRepository = movementsRepository;
         this.tx = runInTransaction;
+    }
+
+    async #registrarDespostergaciones(gastos) {
+        if (!gastos.length || !this.movementsRepository) return;
+        await this.movementsRepository.createGastoLogs(
+            gastos.map((g) => ({ gastoId: g.id, movementType: MovementType.UNPOSTPONED })),
+        );
+        for (const g of gastos) {
+            if (!g.financial_entity_id) continue;
+            try {
+                await bestEffort(() =>
+                    this.movementsRepository.createEntidadLog(
+                        g.financial_entity_id,
+                        MovementType.UNPOSTPONED,
+                        `Postergación quitada al finalizar la sesión de cuentas: "${g.name}"`,
+                    ),
+                );
+            } catch (err) {
+                logRed(`[historial entidad ${g.financial_entity_id}] no se pudo registrar UNPOSTPONED: ${err.message}`);
+            }
+        }
     }
 
     async #withPaymentStatus(snapshot) {
@@ -208,10 +230,11 @@ export class SettlementService {
                 items,
             });
 
-            await Promise.all([
+            const [, liberados] = await Promise.all([
                 this.settlementRepository.finishSession(session.id),
                 this.settlementRepository.releasePostponedForUser(userId),
             ]);
+            await this.#registrarDespostergaciones(liberados ?? []);
             return this.#withPaymentStatus(normalizeSnapshot(snapshot));
         });
     }
