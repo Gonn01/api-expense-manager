@@ -137,7 +137,8 @@ export class SettlementRepository {
              WHERE p.financial_entity_id = fe.id
                AND fe.user_id = $1
                AND p.is_postponed = true
-               AND p.deleted = false`,
+               AND p.deleted = false
+             RETURNING p.id, p.name, p.financial_entity_id`,
             [userId],
         );
     }
