@@ -138,6 +138,50 @@ describe("SettlementService: marcar gastos en la sesión", () => {
 
             await expect(service.finishSession(USER)).rejects.toMatchObject({ code: "NO_OPEN_SESSION" });
         });
+
+        it("registra en el historial del gasto y de la entidad cada postergación que libera", async () => {
+            const movementsRepository = { createGastoLogs: vi.fn(), createEntidadLog: vi.fn() };
+            service = new SettlementService({
+                settlementRepository,
+                gastosService,
+                movementsRepository,
+                runInTransaction: (fn) => fn(),
+            });
+            settlementRepository.getSnapshotSourceItems.mockResolvedValue([
+                { purchase_id: 10, amount_per_quota: "100", currency_type: "ARS", type: "EGRESO", entity_id: 3 },
+            ]);
+            settlementRepository.releasePostponedForUser.mockResolvedValue([
+                { id: 20, name: "Gimnasio", financial_entity_id: 3 },
+            ]);
+
+            await service.finishSession(USER);
+
+            expect(movementsRepository.createGastoLogs).toHaveBeenCalledWith([
+                { gastoId: 20, movementType: "UNPOSTPONED" },
+            ]);
+            expect(movementsRepository.createEntidadLog).toHaveBeenCalledWith(
+                3, "UNPOSTPONED", 'Postergación quitada al finalizar la sesión de cuentas: "Gimnasio"',
+            );
+        });
+
+        it("si no había postergados no registra nada", async () => {
+            const movementsRepository = { createGastoLogs: vi.fn(), createEntidadLog: vi.fn() };
+            service = new SettlementService({
+                settlementRepository,
+                gastosService,
+                movementsRepository,
+                runInTransaction: (fn) => fn(),
+            });
+            settlementRepository.getSnapshotSourceItems.mockResolvedValue([
+                { purchase_id: 10, amount_per_quota: "100", currency_type: "ARS", type: "EGRESO", entity_id: 3 },
+            ]);
+            settlementRepository.releasePostponedForUser.mockResolvedValue([]);
+
+            await service.finishSession(USER);
+
+            expect(movementsRepository.createGastoLogs).not.toHaveBeenCalled();
+            expect(movementsRepository.createEntidadLog).not.toHaveBeenCalled();
+        });
     });
 });
 

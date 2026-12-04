@@ -226,6 +226,7 @@ export class GastosService {
         for (const gasto of rows) {
             if (this.#sinAceptar(gasto)) errores.set(Number(gasto.id), ErrorCode.GASTO_NO_ACTIVO);
             else if (this.#isFullyPaid(gasto)) errores.set(Number(gasto.id), ErrorCode.GASTO_YA_SALDADO);
+            else if (gasto.is_postponed) errores.set(Number(gasto.id), ErrorCode.GASTO_POSTERGADO);
             else if (this.#cuotasCubiertas(gasto)) errores.set(Number(gasto.id), ErrorCode.GASTO_CUOTAS_CUBIERTAS);
         }
         return errores;
@@ -413,15 +414,16 @@ export class GastosService {
         };
     }
 
-    async #levantarPostergacionParaPagar(gasto) {
+    async #levantarPostergacionParaPagar(gasto, { marcado = false } = {}) {
         if (!gasto.is_postponed) return;
+        const motivo = marcado ? "al marcar el pago en la sesión de cuentas" : "al registrar el pago";
         await Promise.all([
             this.gastosRepository.setPostponed(gasto.id, false),
             this.movementsRepository.createGastoLog(gasto.id, MovementType.UNPOSTPONED),
             this.#logEntidad(
                 gasto.financial_entity_id,
                 MovementType.UNPOSTPONED,
-                `Postergación quitada al registrar el pago: "${gasto.name}"`,
+                `Postergación quitada ${motivo}: "${gasto.name}"`,
             ),
         ]);
     }
@@ -890,9 +892,11 @@ export class GastosService {
             if (value === current.is_postponed) return current;
 
             const type = value ? MovementType.POSTPONED : MovementType.UNPOSTPONED;
+            const session = value ? await this.getOpenSettlementSession(userId) : null;
             const [[row]] = await Promise.all([
                 this.gastosRepository.setPostponed(id, value),
                 this.movementsRepository.createGastoLog(id, type),
+                session ? this.settlementRepository.removeItem(session.id, id) : null,
             ]);
 
             entidadLog = [
@@ -941,15 +945,13 @@ export class GastosService {
             this.#assertCuotasLibres(rows[0]);
 
             if (session) {
-                if (rows[0].is_postponed) {
-                    throw customError(ErrorCode.GASTO_POSTERGADO);
-                }
                 if (comentario) {
                     throw invalidField(
                         "comment",
                         "El comentario solo se puede agregar a un pago hecho fuera de Hacer cuentas.",
                     );
                 }
+                await this.#levantarPostergacionParaPagar(rows[0], { marcado: true });
                 await this.settlementRepository.upsertItem(session.id, purchase_id);
                 return await this.#detalle(purchase_id, userId, { siblings, marked: true });
             }
