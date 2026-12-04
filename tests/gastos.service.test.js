@@ -120,6 +120,7 @@ describe("GastosService", () => {
     describe("verificación de dueño", () => {
         const operaciones = {
             getById: (userId) => service.getById(10, userId),
+            getMovements: (userId) => service.getMovements(10, userId),
             update: (userId) => service.update(10, userId, { name: "Otro", amount: 500, fixed_expense: false, type: "EGRESO", category_ids: [1] }),
             delete: (userId) => service.delete(10, userId),
             restaurar: (userId) => service.restaurar(10, userId),
@@ -474,7 +475,7 @@ describe("GastosService", () => {
 
             expect(detalle).toMatchObject({
                 id: 10,
-                movements: [expect.objectContaining({ id: 500 })],
+                last_payment: expect.objectContaining({ id: 500, payment_number: 1 }),
                 categories: [],
                 shared_counterparty: null,
                 edit_locks: expect.any(Object),
@@ -1274,7 +1275,8 @@ describe("GastosService", () => {
 
             const detalle = await service.update(10, OWNER, { name: "Otro" });
 
-            expect(detalle.movements).toEqual([{ id: 1, movement_type: "EDITED" }]);
+            expect(detalle.movements).toBeUndefined();
+            expect(detalle.last_payment).toBeNull();
             expect(detalle.categories).toEqual([{ id: 1, name: "Casa" }]);
             expect(detalle.edit_locks).toMatchObject({ payed_quotas: expect.any(String) });
         });
@@ -1293,10 +1295,10 @@ describe("GastosService", () => {
                 { id: 40, movement_type: "PAYMENT_RECEIVED", created_at: "2026-11-02T10:00:00" },
             ]);
 
-            const detalle = await service.getById(10, OWNER);
+            const { items } = await service.getMovements(10, OWNER);
 
             expect(movementsRepository.getReceivedPayments).toHaveBeenCalledWith(20, OWNER, true);
-            expect(detalle.movements.map((m) => m.id)).toEqual([3, 40, 1]);
+            expect(items.map((m) => m.id)).toEqual([3, 40, 1]);
         });
 
         it("muestra el evento de compartido después de la creación y sin la línea vieja", async () => {
@@ -1309,9 +1311,22 @@ describe("GastosService", () => {
                 { id: -9, movement_type: "SHARED_SENT", created_at: "2026-11-01T10:00:00" },
             ]);
 
+            const { items } = await service.getMovements(10, OWNER);
+
+            expect(items.map((m) => m.id)).toEqual([-9, 1]);
+        });
+
+        it("devuelve el último pago con su número de cuota", async () => {
+            movementsRepository.getMovementsByGasto.mockResolvedValue([
+                { id: 7, movement_type: "PAYMENT", payment_date: "2026-03-10", created_at: "2026-03-10T10:00:00" },
+                { id: 5, movement_type: "PAYMENT", payment_date: "2026-02-10", created_at: "2026-02-10T10:00:00" },
+                { id: 1, movement_type: "CREATION", created_at: "2026-01-01T10:00:00" },
+            ]);
+
             const detalle = await service.getById(10, OWNER);
 
-            expect(detalle.movements.map((m) => m.id)).toEqual([-9, 1]);
+            expect(detalle.last_payment).toMatchObject({ id: 7, payment_number: 2 });
+            expect(detalle.movements).toBeUndefined();
         });
 
         it("no busca pagos recibidos en un gasto sin contraparte", async () => {
@@ -1350,6 +1365,63 @@ describe("GastosService", () => {
 
             expect(gastosRepository.update).toHaveBeenCalledTimes(1);
             expect(gastosRepository.update).toHaveBeenCalledWith(10, expect.objectContaining({ name: "Compartido" }));
+        });
+    });
+
+    describe("historial paginado", () => {
+        const movimiento = (id, dia, extra = {}) => ({
+            id,
+            movement_type: "EDITED",
+            created_at: `2026-03-${String(dia).padStart(2, "0")}T10:00:00Z`,
+            ...extra,
+        });
+
+        it("recorre el historial por páginas sin repetir ni saltear movimientos", async () => {
+            movementsRepository.getMovementsByGasto.mockResolvedValue([5, 4, 3, 2, 1].map((id) => movimiento(id, id)));
+
+            const primera = await service.getMovements(10, OWNER, { limit: 2 });
+            const segunda = await service.getMovements(10, OWNER, { limit: 2, before: primera.next_before });
+            const tercera = await service.getMovements(10, OWNER, { limit: 2, before: segunda.next_before });
+
+            expect(primera).toMatchObject({ next_before: 4 });
+            expect([...primera.items, ...segunda.items, ...tercera.items].map((m) => m.id)).toEqual([5, 4, 3, 2, 1]);
+            expect(tercera.next_before).toBeNull();
+        });
+
+        it("numera las cuotas con todo el historial, aunque la página no traiga todos los pagos", async () => {
+            movementsRepository.getMovementsByGasto.mockResolvedValue([
+                movimiento(9, 9, { movement_type: "REVERSAL_REQUESTED", paired_movement_id: 7 }),
+                movimiento(7, 7, { movement_type: "PAYMENT", payment_date: "2026-03-07" }),
+                movimiento(5, 5, { movement_type: "PAYMENT", payment_date: "2026-03-05" }),
+            ]);
+
+            const { items } = await service.getMovements(10, OWNER, { limit: 1 });
+
+            expect(items).toEqual([expect.objectContaining({ id: 9, payment_number: 2 })]);
+        });
+
+        it("filtra por fecha con la fecha que muestra cada línea (la del pago en los pagos)", async () => {
+            movementsRepository.getMovementsByGasto.mockResolvedValue([
+                movimiento(3, 20, { movement_type: "PAYMENT", payment_date: "2026-03-02T12:00:00Z" }),
+                movimiento(2, 10),
+                movimiento(1, 2),
+            ]);
+
+            const { items } = await service.getMovements(10, OWNER, {
+                from: new Date("2026-03-01T00:00:00Z"),
+                to: new Date("2026-03-03T00:00:00Z"),
+            });
+
+            expect(items.map((m) => m.id)).toEqual([3, 1]);
+        });
+
+        it("no devuelve nada si el cursor no pertenece al historial", async () => {
+            movementsRepository.getMovementsByGasto.mockResolvedValue([movimiento(1, 1)]);
+
+            await expect(service.getMovements(10, OWNER, { before: 999 })).resolves.toEqual({
+                items: [],
+                next_before: null,
+            });
         });
     });
 });

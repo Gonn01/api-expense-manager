@@ -35,12 +35,13 @@ describe("EntidadesFinancierasService: operaciones", () => {
         vi.mocked(triggerCompartidos).mockClear();
         gastosRepository = {
             getUserName: vi.fn(async () => [{ name: "Yo" }]),
-            getGastosByEntidad: vi.fn(async () => []),
             getPendingByEntidad: vi.fn(async () => []),
-            getDeletedByEntidad: vi.fn(async () => []),
+            countEntityExpenses: vi.fn(async () => []),
+            getEntityExpensesPage: vi.fn(async () => []),
+            getEntityExpenseFacets: vi.fn(async () => []),
         };
         movementsRepository = {
-            getMovementsByEntidad: vi.fn(async () => []),
+            getMovementsByEntidadPage: vi.fn(async () => []),
             createEntidadLog: vi.fn(async () => []),
         };
         authRepository = {
@@ -56,25 +57,118 @@ describe("EntidadesFinancierasService: operaciones", () => {
     });
 
     describe("obtenerPorId", () => {
-        it("separa gastos activos y finalizados, y mantiene activo un gasto fijo", async () => {
-            const enCurso = { id: 1, payed_quotas: 1, number_of_quotas: 3, fixed_expense: false };
-            const terminado = { id: 2, payed_quotas: "3", number_of_quotas: "3", fixed_expense: false };
-            const fijo = { id: 3, payed_quotas: 12, number_of_quotas: 1, fixed_expense: true };
-            gastosRepository.getGastosByEntidad.mockResolvedValue([enCurso, terminado, fijo]);
+        it("devuelve los pendientes y cuántos gastos hay en cada pestaña, sin las listas paginadas", async () => {
             gastosRepository.getPendingByEntidad.mockResolvedValue([{ id: 4 }]);
+            gastosRepository.countEntityExpenses.mockResolvedValue([
+                { estado: "activos", count: 2, fixed: 1 },
+                { estado: "eliminados", count: "1", fixed: 1 },
+            ]);
 
             const result = await service.obtenerPorId(ENTIDAD, USER);
 
-            expect(result.gastos_activos).toEqual([enCurso, fijo]);
-            expect(result.gastos_inactivos).toEqual([terminado]);
+            expect(result.counts).toEqual({ activos: 2, finalizados: 0, eliminados: 1 });
+            expect(result.fixed_count).toBe(1);
             expect(result.pending_count).toBe(1);
+            expect(result).not.toHaveProperty("gastos_activos");
+            expect(result).not.toHaveProperty("movements");
         });
 
         it("no lee los gastos de una entidad ajena", async () => {
             entidadesFinancierasRepository.getById.mockResolvedValue([]);
 
             await expect(service.obtenerPorId(ENTIDAD, USER)).rejects.toMatchObject({ code: "ENTIDAD_NOT_FOUND" });
-            expect(gastosRepository.getGastosByEntidad).not.toHaveBeenCalled();
+            expect(gastosRepository.getPendingByEntidad).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("listarGastos", () => {
+        const filters = { query: "luz", currency: "ARS", type: null, fixed: null, from: null, to: null };
+
+        it("pide una fila de más para saber si hay otra página y la devuelve con los contadores", async () => {
+            gastosRepository.getEntityExpensesPage.mockResolvedValue([{ id: 1 }, { id: 2 }, { id: 3 }]);
+            gastosRepository.countEntityExpenses.mockResolvedValue([{ estado: "activos", count: 3 }]);
+
+            const page = await service.listarGastos(ENTIDAD, USER, { estado: "activos", limit: 2, filters });
+
+            expect(gastosRepository.getEntityExpensesPage).toHaveBeenCalledWith(ENTIDAD, {
+                estado: "activos",
+                filters,
+                after: null,
+                limit: 3,
+            });
+            expect(gastosRepository.countEntityExpenses).toHaveBeenCalledWith(ENTIDAD, filters);
+            expect(page).toEqual({
+                items: [{ id: 1 }, { id: 2 }],
+                next_after: 2,
+                counts: { activos: 3, finalizados: 0, eliminados: 0 },
+            });
+            expect(gastosRepository.getEntityExpenseFacets).not.toHaveBeenCalled();
+        });
+
+        it("sin estado devuelve en una sola respuesta la primera página de cada estado, los contadores y las facetas", async () => {
+            const filas = { activos: [{ id: 1 }, { id: 2 }, { id: 3 }], finalizados: [{ id: 4 }], eliminados: [] };
+            gastosRepository.getEntityExpensesPage.mockImplementation(async (_id, { estado }) => filas[estado]);
+            gastosRepository.countEntityExpenses.mockResolvedValue([
+                { estado: "activos", count: 3 },
+                { estado: "finalizados", count: 1 },
+            ]);
+            gastosRepository.getEntityExpenseFacets.mockResolvedValue([
+                { currency: "ARS", fixed_expense: false, count: 2 },
+                { currency: "USD", fixed_expense: true, count: 1 },
+            ]);
+
+            const result = await service.listarGastos(ENTIDAD, USER, { limit: 2, filters });
+
+            expect(gastosRepository.getEntityExpensesPage).toHaveBeenCalledTimes(3);
+            expect(gastosRepository.countEntityExpenses).toHaveBeenCalledTimes(1);
+            expect(gastosRepository.getEntityExpenseFacets).toHaveBeenCalledTimes(1);
+            expect(result).toEqual({
+                activos: { items: [{ id: 1 }, { id: 2 }], next_after: 2 },
+                finalizados: { items: [{ id: 4 }], next_after: null },
+                eliminados: { items: [], next_after: null },
+                counts: { activos: 3, finalizados: 1, eliminados: 0 },
+                facets: { total: 3, fixed: 1, variable: 2, currencies: { ARS: 2, USD: 1 } },
+            });
+        });
+
+        it("en las páginas siguientes no vuelve a contar", async () => {
+            gastosRepository.getEntityExpensesPage.mockResolvedValue([{ id: 3 }]);
+
+            const page = await service.listarGastos(ENTIDAD, USER, { estado: "finalizados", limit: 2, after: 2 });
+
+            expect(page).toEqual({ items: [{ id: 3 }], next_after: null });
+            expect(gastosRepository.countEntityExpenses).not.toHaveBeenCalled();
+            expect(gastosRepository.getEntityExpenseFacets).not.toHaveBeenCalled();
+        });
+
+        it("rechaza una entidad ajena", async () => {
+            entidadesFinancierasRepository.getById.mockResolvedValue([]);
+
+            await expect(service.listarGastos(ENTIDAD, USER, { estado: "activos" })).rejects.toMatchObject({
+                code: "ENTIDAD_NOT_FOUND",
+            });
+        });
+    });
+
+    describe("listarMovements", () => {
+        it("devuelve una página del historial con el cursor de la siguiente", async () => {
+            movementsRepository.getMovementsByEntidadPage.mockResolvedValue([{ id: 9 }, { id: 8 }]);
+
+            const page = await service.listarMovements(ENTIDAD, USER, { limit: 1 });
+
+            expect(movementsRepository.getMovementsByEntidadPage).toHaveBeenCalledWith(ENTIDAD, {
+                before: null,
+                from: null,
+                to: null,
+                limit: 2,
+            });
+            expect(page).toEqual({ items: [{ id: 9 }], next_before: 9 });
+        });
+
+        it("rechaza una entidad ajena", async () => {
+            entidadesFinancierasRepository.getById.mockResolvedValue([]);
+
+            await expect(service.listarMovements(ENTIDAD, USER)).rejects.toMatchObject({ code: "ENTIDAD_NOT_FOUND" });
         });
     });
 

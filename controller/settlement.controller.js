@@ -1,5 +1,6 @@
 import { handleError, badRequest } from "../utils/errors.js";
 import { HttpStatus } from "../utils/http_status.js";
+import { parsePageParams } from "../utils/pagination.js";
 
 export class SettlementController {
     constructor(settlementService) {
@@ -76,7 +77,9 @@ export class SettlementController {
     listSnapshots = async (req, res) => {
         try {
             const { userId } = req.session;
-            const data = await this.settlementService.listSnapshots(userId);
+            const page = parsePageParams(req.query);
+            if (page.error) return badRequest(res, page.error);
+            const data = await this.settlementService.listSnapshots(userId, page);
             res.json({ message: "Snapshots de cuentas", data });
         } catch (err) {
             return handleError(res, err);

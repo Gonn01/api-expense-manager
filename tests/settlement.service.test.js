@@ -275,6 +275,18 @@ describe("SettlementService: historial para gráficos", () => {
         service = new SettlementService({ settlementRepository, movementsRepository, runInTransaction: (fn) => fn() });
     });
 
+    it("lista el historial de a páginas, con el cursor de la siguiente", async () => {
+        settlementRepository.listSnapshots = vi.fn(async () => [
+            { id: 9, totals: '{"items":2}' },
+            { id: 8, totals: null },
+        ]);
+
+        const page = await service.listSnapshots(USER, { limit: 1, before: 12 });
+
+        expect(settlementRepository.listSnapshots).toHaveBeenCalledWith(USER, { before: 12, from: null, to: null, limit: 2 });
+        expect(page).toEqual({ items: [{ id: 9, totals: { items: 2 } }], next_before: 9 });
+    });
+
     it("pide una sesión más que la página para saber si hay anteriores", async () => {
         settlementRepository.listSnapshotsForCharts.mockResolvedValue([
             { id: 9, month: "2026-11", finished_at: "f9", items: [] },

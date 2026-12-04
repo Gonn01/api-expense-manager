@@ -1,8 +1,28 @@
-import { MovementType, PusherEvent } from "../utils/enums.js";
+import { MovementType, PusherEvent, EntityExpenseState } from "../utils/enums.js";
 import { customError, ErrorCode } from "../utils/errors.js";
 import { logRed } from "../utils/logs_custom.js";
 import { triggerCompartidos } from "../utils/pusher.js";
 import { withTransaction, bestEffort } from "../db.js";
+import { pageSize, takePage } from "../utils/pagination.js";
+
+const toStateCounts = (rows = []) => {
+  const counts = Object.fromEntries(Object.values(EntityExpenseState).map((estado) => [estado, 0]));
+  for (const row of rows) {
+    if (row.estado in counts) counts[row.estado] = Number(row.count);
+  }
+  return counts;
+};
+
+const toFacets = (rows = []) => {
+  const facets = { total: 0, fixed: 0, variable: 0, currencies: {} };
+  for (const row of rows) {
+    const count = Number(row.count);
+    facets.total += count;
+    facets[row.fixed_expense ? "fixed" : "variable"] += count;
+    facets.currencies[row.currency] = (facets.currencies[row.currency] ?? 0) + count;
+  }
+  return facets;
+};
 
 export const detalleDesvinculacion =({ linked_user_name: name, linked_user_email: email }) =>
   `Desvinculada de ${name && email ? `${name} (${email})` : (name ?? email ?? "un usuario")}`;
@@ -109,13 +129,10 @@ export class EntidadesFinancierasService {
     if (!entidad.length) throw customError(ErrorCode.ENTIDAD_NOT_FOUND);
 
     const entity = entidad[0];
-    const gastos = await this.gastosRepository.getGastosByEntidad(id);
-    const gastosActivos = gastos.filter(g => Number(g.payed_quotas) < Number(g.number_of_quotas) || g.fixed_expense);
-    const gastosFinalizados = gastos.filter(g => Number(g.payed_quotas) >= Number(g.number_of_quotas) && !g.fixed_expense);
-    const gastosPendientes = await this.gastosRepository.getPendingByEntidad(id);
-    const gastosEliminados = await this.gastosRepository.getDeletedByEntidad(id);
-
-    const movements = await this.movementsRepository.getMovementsByEntidad(id);
+    const [gastosPendientes, counts] = await Promise.all([
+      this.gastosRepository.getPendingByEntidad(id),
+      this.gastosRepository.countEntityExpenses(id),
+    ]);
 
     return {
       id: entity.id,
@@ -126,13 +143,63 @@ export class EntidadesFinancierasService {
       linked_user_id: entity.linked_user_id,
       linked_user_name: entity.linked_user_name ?? null,
       linked_user_email: entity.linked_user_email ?? null,
-      gastos_activos: gastosActivos,
-      gastos_inactivos: gastosFinalizados,
       gastos_pendientes: gastosPendientes,
-      gastos_eliminados: gastosEliminados,
       pending_count: gastosPendientes.length,
-      movements,
+      counts: toStateCounts(counts),
+      fixed_count: counts
+        .filter((row) => row.estado !== EntityExpenseState.ELIMINADOS)
+        .reduce((total, row) => total + Number(row.fixed ?? 0), 0),
     };
+  }
+
+  async listarGastos(id, userId, { estado = null, limit = null, after = null, filters = {} }) {
+    if (!estado) return this.#primerasPaginas(id, userId, { limit, filters });
+
+    const size = pageSize(limit);
+    const firstPage = after == null;
+    const [entidad, rows, counts] = await Promise.all([
+      this.entidadesFinancierasRepository.getById(id, userId),
+      this.gastosRepository.getEntityExpensesPage(id, { estado, filters, after, limit: size + 1 }),
+      firstPage ? this.gastosRepository.countEntityExpenses(id, filters) : null,
+    ]);
+    if (!entidad.length) throw customError(ErrorCode.ENTIDAD_NOT_FOUND);
+
+    const { items, next } = takePage(rows, size);
+    return { items, next_after: next, ...(firstPage && { counts: toStateCounts(counts) }) };
+  }
+
+  async #primerasPaginas(id, userId, { limit, filters }) {
+    const size = pageSize(limit);
+    const estados = Object.values(EntityExpenseState);
+    const [entidad, counts, facets, ...pages] = await Promise.all([
+      this.entidadesFinancierasRepository.getById(id, userId),
+      this.gastosRepository.countEntityExpenses(id, filters),
+      this.gastosRepository.getEntityExpenseFacets(id),
+      ...estados.map((estado) =>
+        this.gastosRepository.getEntityExpensesPage(id, { estado, filters, after: null, limit: size + 1 }),
+      ),
+    ]);
+    if (!entidad.length) throw customError(ErrorCode.ENTIDAD_NOT_FOUND);
+
+    const porEstado = Object.fromEntries(
+      estados.map((estado, index) => {
+        const { items, next } = takePage(pages[index], size);
+        return [estado, { items, next_after: next }];
+      }),
+    );
+    return { ...porEstado, counts: toStateCounts(counts), facets: toFacets(facets) };
+  }
+
+  async listarMovements(id, userId, { limit = null, before = null, from = null, to = null } = {}) {
+    const size = pageSize(limit);
+    const [entidad, rows] = await Promise.all([
+      this.entidadesFinancierasRepository.getById(id, userId),
+      this.movementsRepository.getMovementsByEntidadPage(id, { before, from, to, limit: size + 1 }),
+    ]);
+    if (!entidad.length) throw customError(ErrorCode.ENTIDAD_NOT_FOUND);
+
+    const { items, next } = takePage(rows, size);
+    return { items, next_before: next };
   }
 
   async crear(name, userId, email = null) {
@@ -233,10 +300,6 @@ export class EntidadesFinancierasService {
 
       return { ...deleted, deleted_purchase_ids: ids.map(String) };
     });
-  }
-
-  async obtenerMovements(id) {
-    return await this.movementsRepository.getMovementsByEntidad(id);
   }
 
   async vincularUsuario(entityId, userId, email) {

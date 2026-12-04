@@ -1,5 +1,5 @@
 import { executeQuery } from "../db.js";
-import { Currency, ExpenseType, ExpenseStatus } from "../utils/enums.js";
+import { Currency, ExpenseType, ExpenseStatus, EntityExpenseState } from "../utils/enums.js";
 import { logGreen, logRed } from "../utils/logs_custom.js";
 
 const CALCULATED_FIELDS = `
@@ -93,6 +93,35 @@ async function ensureMovementTypeValue(value) {
   await executeQuery(`ALTER TYPE "${meta.typname}" ADD VALUE '${value}'`);
 }
 
+const ENTITY_EXPENSE_STATE_SQL = `(CASE
+  WHEN p.deleted = true THEN 'eliminados'
+  WHEN p.status <> 'ACTIVE' THEN NULL
+  WHEN p.fixed_expense = true
+    OR (SELECT COUNT(*) FROM purchases_movements WHERE purchase_id = p.id AND movement_type = 'PAYMENT') < p.number_of_quotas
+    THEN 'activos'
+  ELSE 'finalizados'
+END)`;
+
+const CAN_RESTORE_FIELD = `NOT (p.shared_from_id IS NOT NULL
+  OR EXISTS (SELECT 1 FROM purchases c WHERE c.shared_from_id = p.id)) AS can_restore`;
+
+export const escapeLike = (text) => String(text).replace(/[\\%_]/g, (char) => `\\${char}`);
+
+function entityExpenseFilterSql({ query = null, currency = null, type = null, fixed = null, from = null, to = null } = {}, params) {
+  const clauses = [];
+  const add = (sql, value) => {
+    params.push(value);
+    clauses.push(sql.replace("?", `$${params.length}`));
+  };
+  if (query) add("p.name ILIKE '%' || ? || '%'", escapeLike(query));
+  if (currency) add("p.currency_type::text = ?", currency);
+  if (type) add("p.type::text = ?", type);
+  if (fixed !== null) add("p.fixed_expense = ?", fixed);
+  if (from) add("p.created_at >= ?::timestamptz", from);
+  if (to) add("p.created_at <= ?::timestamptz", to);
+  return clauses.map((clause) => `AND ${clause}`).join(" ");
+}
+
 function siblingStatusCondition(includePendingApproval) {
   return includePendingApproval
     ? "sib.status IN ('ACTIVE', 'PENDING_APPROVAL')"
@@ -155,7 +184,15 @@ export class GastosRepository {
     );
   }
 
-  async getGastosByEntidad(entidadId) {
+  async getEntityExpensesPage(entidadId, { estado, filters = {}, after = null, limit }) {
+    const params = [entidadId, estado];
+    const filterSql = entityExpenseFilterSql(filters, params);
+    const descending = estado === EntityExpenseState.ELIMINADOS;
+    const direction = descending ? "DESC" : "ASC";
+    params.push(after);
+    const afterParam = `$${params.length}::bigint`;
+    params.push(limit);
+    const limitParam = `$${params.length}`;
     return await executeQuery(
       `SELECT p.*, ${CALCULATED_FIELDS},
           (SELECT COUNT(*)::int FROM purchases_movements sm
@@ -166,6 +203,7 @@ export class GastosRepository {
              AND ((p.shared_from_id IS NULL AND sib.shared_from_id = p.id)
                OR (p.shared_from_id IS NOT NULL AND sib.id = p.shared_from_id))
           ) AS counterparty_pending_quotas,
+          ${descending ? `${CAN_RESTORE_FIELD},` : ""}
           COALESCE(
             (SELECT json_agg(json_build_object('id', c.id, 'name', c.name, 'color', c.color))
              FROM purchases_categories pc
@@ -174,8 +212,40 @@ export class GastosRepository {
             '[]'::json
           ) AS categories
        FROM purchases p
-       WHERE p.financial_entity_id = $1 AND p.deleted = false AND p.status = 'ACTIVE'
-       ORDER BY p.created_at DESC`,
+       WHERE p.financial_entity_id = $1
+         AND ${ENTITY_EXPENSE_STATE_SQL} = $2
+         ${filterSql}
+         AND (${afterParam} IS NULL OR (p.created_at, p.id) ${descending ? "<" : ">"}
+              (SELECT a.created_at, a.id FROM purchases a WHERE a.id = ${afterParam}))
+       ORDER BY p.created_at ${direction}, p.id ${direction}
+       LIMIT ${limitParam}`,
+      params
+    );
+  }
+
+  async countEntityExpenses(entidadId, filters = {}) {
+    const params = [entidadId];
+    const filterSql = entityExpenseFilterSql(filters, params);
+    return await executeQuery(
+      `SELECT estado, COUNT(*)::int AS count, COUNT(*) FILTER (WHERE fixed_expense)::int AS fixed
+       FROM (
+         SELECT ${ENTITY_EXPENSE_STATE_SQL} AS estado, p.fixed_expense
+         FROM purchases p
+         WHERE p.financial_entity_id = $1 ${filterSql}
+       ) t
+       WHERE estado IS NOT NULL
+       GROUP BY estado`,
+      params
+    );
+  }
+
+  async getEntityExpenseFacets(entidadId) {
+    return await executeQuery(
+      `SELECT p.currency_type::text AS currency, p.fixed_expense, COUNT(*)::int AS count
+       FROM purchases p
+       WHERE p.financial_entity_id = $1
+         AND (p.deleted = true OR p.status IN ('ACTIVE', 'PENDING_APPROVAL'))
+       GROUP BY p.currency_type, p.fixed_expense`,
       [entidadId]
     );
   }
@@ -192,25 +262,6 @@ export class GastosRepository {
           ) AS categories
        FROM purchases p
        WHERE p.financial_entity_id = $1 AND p.deleted = false AND p.status = 'PENDING_APPROVAL'
-       ORDER BY p.created_at DESC`,
-      [entidadId]
-    );
-  }
-
-  async getDeletedByEntidad(entidadId) {
-    return await executeQuery(
-      `SELECT p.*, ${CALCULATED_FIELDS},
-          NOT (p.shared_from_id IS NOT NULL
-               OR EXISTS (SELECT 1 FROM purchases c WHERE c.shared_from_id = p.id)) AS can_restore,
-          COALESCE(
-            (SELECT json_agg(json_build_object('id', c.id, 'name', c.name, 'color', c.color))
-             FROM purchases_categories pc
-             JOIN user_categories c ON c.id = pc.category_id
-             WHERE pc.purchase_id = p.id),
-            '[]'::json
-          ) AS categories
-       FROM purchases p
-       WHERE p.financial_entity_id = $1 AND p.deleted = true
        ORDER BY p.created_at DESC`,
       [entidadId]
     );
@@ -582,6 +633,7 @@ export class GastosRepository {
              m.reversal_requested_at,
              m.reversal_requested_by_user_id,
              m.purchase_id,
+             sib.id AS sibling_purchase_id,
              p.name AS gasto_name,
              p.currency_type,
              p.number_of_quotas,

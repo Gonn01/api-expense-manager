@@ -1,5 +1,6 @@
 import { handleError, badRequest } from "../utils/errors.js";
 import { HttpStatus } from "../utils/http_status.js";
+import { parsePageParams } from "../utils/pagination.js";
 
 export class GastosController {
 
@@ -63,6 +64,24 @@ export class GastosController {
 
             res.json({
                 message: "Gasto encontrado",
+                data: response
+            });
+        } catch (err) {
+            return handleError(res, err);
+        }
+    }
+
+    getMovements = async (req, res) => {
+        try {
+            const { id } = req.params;
+            const { userId } = req.session;
+            const page = parsePageParams(req.query);
+            if (page.error) return badRequest(res, page.error);
+
+            const response = await this.gastosService.getMovements(id, userId, page);
+
+            res.json({
+                message: "Historial del gasto",
                 data: response
             });
         } catch (err) {

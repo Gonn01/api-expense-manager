@@ -1,6 +1,7 @@
 import { customError, ErrorCode } from "../utils/errors.js";
 import { MovementType } from "../utils/enums.js";
 import { withTransaction } from "../db.js";
+import { pageSize, takePage } from "../utils/pagination.js";
 
 const ESTADOS_CONFIRMADOS = new Set(["aprobado", "pagado", "reversion_pendiente"]);
 const UNIQUE_VIOLATION = "23505";
@@ -271,9 +272,14 @@ export class SettlementService {
         };
     }
 
-    async listSnapshots(userId) {
-        const rows = await this.settlementRepository.listSnapshots(userId);
-        return rows.map((r) => ({ ...r, totals: parseJson(r.totals, { byCurrency: {}, entities: 0, items: 0 }) }));
+    async listSnapshots(userId, { limit = null, before = null, from = null, to = null } = {}) {
+        const size = pageSize(limit);
+        const rows = await this.settlementRepository.listSnapshots(userId, { before, from, to, limit: size + 1 });
+        const { items, next } = takePage(rows, size);
+        return {
+            items: items.map((r) => ({ ...r, totals: parseJson(r.totals, { byCurrency: {}, entities: 0, items: 0 }) })),
+            next_before: next,
+        };
     }
 
     async getSnapshot(userId, id) {

@@ -7,6 +7,7 @@ const controller = makeGastosController();
 
 router.post("/", controller.crear);
 router.get('/:id', controller.getById);
+router.get('/:id/movements', controller.getMovements);
 router.put('/:id', controller.update);
 router.delete('/:id', controller.delete);
 router.put('/:id/categorias', controller.actualizarCategorias);

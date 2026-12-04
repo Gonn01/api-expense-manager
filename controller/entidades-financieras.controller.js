@@ -1,6 +1,8 @@
 import { handleError, badRequest } from "../utils/errors.js";
 import { HttpStatus } from "../utils/http_status.js";
 import { normalizeMercadoPagoAlias } from "../utils/mercado-pago-alias.js";
+import { parseEntityExpensesQuery } from "../utils/entity-expenses-query.js";
+import { parsePageParams } from "../utils/pagination.js";
 
 export class EntidadesFinancierasController {
     constructor(entidadesFinancierasService) {
@@ -54,6 +56,42 @@ export class EntidadesFinancierasController {
         }
     };
 
+    listarGastos = async (req, res) => {
+        try {
+            const { id } = req.params;
+            const { userId } = req.session;
+            const params = parseEntityExpensesQuery(req.query);
+            if (params.error) return badRequest(res, params.error);
+
+            const response = await this.entidadesFinancierasService.listarGastos(id, userId, params);
+
+            res.json({
+                message: "Gastos de la entidad financiera",
+                data: response
+            });
+        } catch (err) {
+            return handleError(res, err);
+        }
+    };
+
+    listarMovements = async (req, res) => {
+        try {
+            const { id } = req.params;
+            const { userId } = req.session;
+            const page = parsePageParams(req.query);
+            if (page.error) return badRequest(res, page.error);
+
+            const response = await this.entidadesFinancierasService.listarMovements(id, userId, page);
+
+            res.json({
+                message: "Historial de la entidad financiera",
+                data: response
+            });
+        } catch (err) {
+            return handleError(res, err);
+        }
+    };
+
     crear = async (req, res) => {
         try {
             const { name, email } = req.body;
@@ -85,8 +123,6 @@ export class EntidadesFinancierasController {
             const { userId } = req.session;
 
             const response = await this.entidadesFinancierasService.actualizar(id, name, userId);
-            const movements = await this.entidadesFinancierasService.obtenerMovements(id);
-            response.movements = movements;
             res.json({
                 message: "Entidad financiera actualizada con éxito",
                 data: response
@@ -107,11 +143,10 @@ export class EntidadesFinancierasController {
             }
 
             const entidad = await this.entidadesFinancierasService.actualizarAliasMercadoPago(id, alias, userId);
-            const movements = await this.entidadesFinancierasService.obtenerMovements(id);
 
             res.json({
                 message: "Alias de Mercado Pago actualizado con éxito",
-                data: { ...entidad, movements }
+                data: entidad
             });
         } catch (err) {
             return handleError(res, err);

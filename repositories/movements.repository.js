@@ -1,13 +1,19 @@
 import { executeQuery } from "../db.js";
 
 export class MovementsRepository {
-    async getMovementsByEntidad(entidadId) {
+    async getMovementsByEntidadPage(entidadId, { before = null, from = null, to = null, limit }) {
         return await executeQuery(
-            `SELECT id, created_at, movement_type, detail
-             FROM financial_entities_movements
-             WHERE financial_entity_id = $1
-             ORDER BY created_at DESC, id DESC`,
-            [entidadId]
+            `SELECT m.id, m.created_at, m.movement_type, m.detail
+             FROM financial_entities_movements m
+             WHERE m.financial_entity_id = $1
+               AND ($2::timestamptz IS NULL OR m.created_at >= $2::timestamptz)
+               AND ($3::timestamptz IS NULL OR m.created_at <= $3::timestamptz)
+               AND ($4::bigint IS NULL OR (m.created_at, m.id) <
+                    (SELECT b.created_at, b.id FROM financial_entities_movements b
+                     WHERE b.id = $4::bigint AND b.financial_entity_id = $1))
+             ORDER BY m.created_at DESC, m.id DESC
+             LIMIT $5`,
+            [entidadId, from, to, before, limit]
         );
     }
 

@@ -54,8 +54,8 @@ describe("aprobación", () => {
     it("con entidad nueva el historial queda creación, vinculación y gasto", async () => {
         const [row] = await executeQuery("SELECT financial_entity_id FROM purchases WHERE id = $1", [shared.copyId]);
 
-        const historial = await beto.get(`/entidades-financieras/${row.financial_entity_id}`);
-        const tipos = historial.data.movements.map((m) => m.movement_type).reverse();
+        const historial = await beto.get(`/entidades-financieras/${row.financial_entity_id}/movements`);
+        const tipos = historial.data.items.map((m) => m.movement_type).reverse();
 
         expect(tipos).toEqual(["CREATION", "LINK", "PURCHASE_CREATED"]);
     });
@@ -384,8 +384,8 @@ describe("baja de un gasto compartido", () => {
         expect(restored.status).toBe(409);
         expect(restored.code).toBe("GASTO_COMPARTIDO_NO_RESTAURABLE");
 
-        const entidad = await ana.get(`/entidades-financieras/${shared.ownerEntity}`);
-        expect(entidad.data.gastos_eliminados[0].can_restore).toBe(false);
+        const eliminados = await ana.get(`/entidades-financieras/${shared.ownerEntity}/gastos?estado=eliminados`);
+        expect(eliminados.data.items[0].can_restore).toBe(false);
     });
 
     it("retira los pagos propios sin confirmar de quien elimina", async () => {
@@ -478,8 +478,8 @@ describe("baja de una entidad compartida", () => {
         await ana.delete(`/entidades-financieras/${shared.ownerEntity}`);
         await ana.put(`/entidades-financieras/${shared.ownerEntity}/restaurar`);
 
-        const historial = await ana.get(`/entidades-financieras/${shared.ownerEntity}`);
-        const tipos = historial.data.movements.map((m) => m.movement_type);
+        const historial = await ana.get(`/entidades-financieras/${shared.ownerEntity}/movements`);
+        const tipos = historial.data.items.map((m) => m.movement_type);
         expect(tipos.slice(0, 3)).toEqual(["ENTITY_RESTORED", "ENTITY_DELETED", "UNLINK"]);
     });
 

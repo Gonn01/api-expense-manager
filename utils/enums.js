@@ -74,6 +74,12 @@ export const normalizeCurrency = (value) => {
     return Object.values(Currency).includes(code) ? code : null;
 };
 
+export const EntityExpenseState = Object.freeze({
+    ACTIVOS: 'activos',
+    FINALIZADOS: 'finalizados',
+    ELIMINADOS: 'eliminados',
+});
+
 export const ExpenseType = Object.freeze({
     EGRESO: 'EGRESO',
     INGRESO: 'INGRESO',

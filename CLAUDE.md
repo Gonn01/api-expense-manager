@@ -91,6 +91,8 @@ There is no DI container/framework — factories instantiate everything by hand.
 
 **Config**: `config/env.js` loads `.env` via `dotenv` and exports `JWT_SECRET`/`DATABASE_URL`/`BEAMS_INSTANCE_ID`/`BEAMS_SECRET_KEY`/`FIREBASE_PROJECT_ID`/`FIREBASE_WEB_API_KEY`/`FIREBASE_CLIENT_EMAIL`/`FIREBASE_PRIVATE_KEY` as named constants — other modules import these constants rather than reading `process.env` directly.
 
+**Pagination**: lists that grow without bound (entity expenses per state, entity history, expense history, settlement snapshots, notifications) are cursor-paginated on a stable order that breaks ties by `id`, never by offset. Use `utils/pagination.js` (`parsePageParams`, `pageSize`: 10 by default, 100 max; `takePage` over `limit + 1` rows) and answer `{ items, next_before | next_after }`. Search, filters and date ranges are applied in SQL (or in the service before cutting the page), never left to the client. The dashboard is deliberately not paginated. Details in `.claude/guides/arquitectura-api.md` (section 3).
+
 **Notifications**: `triggerCompartidos` (`utils/pusher.js`) also stores every `PusherEvent` for its recipient in `notifications` after COMMIT, except the actor's own action (`utils/notifications.js`).
 
 **Realtime channels**: each user has a private channel, `private-notificaciones-<userId>` (`userChannel` in `utils/pusher.js`). `POST /user/realtime-auth` signs only the channel of the session user. `utils/realtime-payload.js` publishes only IDs; names stay in the stored notification.

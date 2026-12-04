@@ -11,6 +11,14 @@ import { customError, ErrorCode } from "../utils/errors.js";
 import { computeEditLocks } from "../utils/gasto-edit-locks.js";
 import { logRed } from "../utils/logs_custom.js";
 import { withTransaction, bestEffort } from "../db.js";
+import {
+    compareHistory,
+    eventDate,
+    inInstantRange,
+    lastPayment,
+    withPaymentNumbers,
+} from "../utils/movement-history.js";
+import { pageSize, takePage } from "../utils/pagination.js";
 
 export const MAX_INSTALLMENTS = 360;
 export const MAX_PAYMENT_COMMENT_LENGTH = 200;
@@ -72,10 +80,6 @@ const parseQuotas = (value, fixedExpense) => {
     return quotas;
 };
 const ESTADOS_SIN_ACEPTAR = new Set([ExpenseStatus.REJECTED]);
-const ordenHistorial = (movement) => {
-    if (movement.movement_type === MovementType.CREATION) return 0;
-    return movement.movement_type === "SHARED_SENT" ? 1 : 2;
-};
 
 export class GastosService {
     constructor({
@@ -239,6 +243,52 @@ export class GastosService {
         return detalle;
     }
 
+    async getMovements(id, userId, { limit = null, before = null, from = null, to = null } = {}) {
+        const [[gasto], movements, siblings, sharedState] = await Promise.all([
+            this.#getOwned(id, userId, { allowReceiver: true }),
+            this.movementsRepository.getMovementsByGasto(id),
+            this.gastosRepository.getSharedSibling(id),
+            this.gastosRepository.getSharedState(id),
+        ]);
+        const history = await this.#historial(gasto, userId, {
+            movements,
+            sibling: siblings?.[0],
+            wasShared: sharedState?.[0]?.was_shared,
+        });
+        const inRange = (m) => inInstantRange(eventDate(m), { from, to });
+        const filtered = history.filter(inRange);
+
+        let start = 0;
+        if (before != null) {
+            const cursor = history.find((m) => String(m.id) === String(before));
+            if (!cursor) return { items: [], next_before: null };
+            const index = filtered.findIndex((m) => compareHistory(cursor, m) < 0);
+            start = index === -1 ? filtered.length : index;
+        }
+
+        const { items, next } = takePage(filtered.slice(start), pageSize(limit));
+        return { items, next_before: next };
+    }
+
+    async #historial(gasto, userId, { movements, sibling, wasShared }) {
+        const [received, sharedSent] = await Promise.all([
+            sibling
+                ? this.movementsRepository.getReceivedPayments(
+                      sibling.sibling_id,
+                      userId,
+                      gasto.status === ExpenseStatus.ACTIVE,
+                  )
+                : [],
+            wasShared ? this.movementsRepository.getSharedSentEvent(gasto.id) : [],
+        ]);
+        const propios = sharedSent.length
+            ? movements.filter(
+                  (m) => !(m.movement_type === MovementType.EDITED && m.detail?.startsWith("Compartido con ")),
+              )
+            : movements;
+        return withPaymentNumbers([...propios, ...received, ...sharedSent].sort(compareHistory));
+    }
+
     async #detalle(id, userId, known = {}) {
         const [rows, movements, categories, siblings, session, sharedState] = await Promise.all([
             this.gastosRepository.getById(id),
@@ -254,18 +304,15 @@ export class GastosService {
         if (!gasto) return null;
 
         const sibling = siblings?.[0];
-        const [pendingEdit, received, sharedSent] = await Promise.all([
+        const [pendingEdit, history] = await Promise.all([
             sibling && this.edicionesRepository
                 ? this.edicionesRepository.getPendingByPurchase(id).then(([edit]) => edit)
                 : null,
-            sibling
-                ? this.movementsRepository.getReceivedPayments(
-                      sibling.sibling_id,
-                      userId,
-                      gasto.status === ExpenseStatus.ACTIVE,
-                  )
-                : [],
-            sharedState?.[0]?.was_shared ? this.movementsRepository.getSharedSentEvent(id) : [],
+            this.#historial(gasto, userId, {
+                movements,
+                sibling,
+                wasShared: sharedState?.[0]?.was_shared,
+            }),
         ]);
 
         let editLocks = null;
@@ -279,20 +326,7 @@ export class GastosService {
             }
         }
 
-        const propios = sharedSent.length
-            ? movements.filter(
-                  (m) => !(m.movement_type === MovementType.EDITED && m.detail?.startsWith("Compartido con ")),
-              )
-            : movements;
-        const derivados = [...received, ...sharedSent];
-        gasto.movements = derivados.length
-            ? [...propios, ...derivados].sort(
-                  (a, b) =>
-                      new Date(b.created_at) - new Date(a.created_at) ||
-                      ordenHistorial(b) - ordenHistorial(a) ||
-                      b.id - a.id,
-              )
-            : propios;
+        gasto.last_payment = lastPayment(history);
         gasto.categories = categories;
         gasto.edit_locks = editLocks;
         gasto.shared_edit_locks = sharedEditLocks;

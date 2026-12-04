@@ -24,7 +24,8 @@ describe("EntidadesFinancierasController", () => {
             crear: vi.fn(),
             actualizar: vi.fn(),
             eliminar: vi.fn(),
-            obtenerMovements: vi.fn(),
+            listarGastos: vi.fn(),
+            listarMovements: vi.fn(),
         };
         controller = new EntidadesFinancierasController(service);
     });
@@ -180,22 +181,112 @@ describe("EntidadesFinancierasController", () => {
         });
     });
 
+    describe("listarGastos", () => {
+        it("pasa al servicio la pestaña, el cursor y los filtros ya validados", async () => {
+            const req = makeReq({
+                params: { id: "5" },
+                query: {
+                    estado: "activos",
+                    limit: "10",
+                    after: "40",
+                    q: "  luz ",
+                    currency: "usd",
+                    type: "egreso",
+                    fixed: "false",
+                    created_from: "2026-03-20T03:00:00.000Z",
+                    created_to: "2026-03-01T03:00:00.000Z",
+                },
+            });
+            const res = makeRes();
+            service.listarGastos.mockResolvedValue({ items: [], next_after: null });
+
+            await controller.listarGastos(req, res);
+
+            expect(service.listarGastos).toHaveBeenCalledWith("5", 1, {
+                estado: "activos",
+                limit: 10,
+                after: 40,
+                filters: {
+                    query: "luz",
+                    currency: "USD",
+                    type: "EGRESO",
+                    fixed: false,
+                    from: new Date("2026-03-01T03:00:00.000Z"),
+                    to: new Date("2026-03-20T03:00:00.000Z"),
+                },
+            });
+        });
+
+        it("sin estado pide las primeras páginas de todos los estados", async () => {
+            const res = makeRes();
+            service.listarGastos.mockResolvedValue({});
+
+            await controller.listarGastos(makeReq({ params: { id: "5" }, query: { q: "luz" } }), res);
+
+            expect(service.listarGastos).toHaveBeenCalledWith("5", 1, expect.objectContaining({ estado: null, after: null }));
+        });
+
+        const invalidos = {
+            "after sin estado": { after: "4" },
+            "estado desconocido": { estado: "pausados" },
+            "limit no numérico": { estado: "activos", limit: "abc" },
+            "after cero": { estado: "activos", after: "0" },
+            "moneda inválida": { estado: "activos", currency: "XXX" },
+            "tipo inválido": { estado: "activos", type: "OTRO" },
+            "fixed inválido": { estado: "activos", fixed: "si" },
+            "fecha inválida": { estado: "activos", created_from: "ayer" },
+        };
+
+        for (const [caso, query] of Object.entries(invalidos)) {
+            it(`responde 400 con ${caso}`, async () => {
+                const res = makeRes();
+
+                await controller.listarGastos(makeReq({ params: { id: "5" }, query }), res);
+
+                expect(res.status).toHaveBeenCalledWith(400);
+                expect(service.listarGastos).not.toHaveBeenCalled();
+            });
+        }
+    });
+
+    describe("listarMovements", () => {
+        it("pasa el cursor y el rango de fechas", async () => {
+            const req = makeReq({ params: { id: "5" }, query: { limit: "5", before: "9", from: "2026-03-01T03:00:00Z" } });
+            const res = makeRes();
+            service.listarMovements.mockResolvedValue({ items: [], next_before: null });
+
+            await controller.listarMovements(req, res);
+
+            expect(service.listarMovements).toHaveBeenCalledWith("5", 1, {
+                limit: 5,
+                before: 9,
+                from: new Date("2026-03-01T03:00:00Z"),
+                to: null,
+            });
+        });
+
+        it("responde 400 con un cursor inválido", async () => {
+            const res = makeRes();
+
+            await controller.listarMovements(makeReq({ params: { id: "5" }, query: { before: "-1" } }), res);
+
+            expect(res.status).toHaveBeenCalledWith(400);
+        });
+    });
+
     describe("actualizar", () => {
-        it("responde con la entidad actualizada e incluye movimientos", async () => {
+        it("responde con la entidad actualizada, sin el historial", async () => {
             const req = makeReq({ params: { id: "5" }, body: { name: "Nuevo Nombre" } });
             const res = makeRes();
             const mockEntidad = { id: 5, name: "Nuevo Nombre" };
-            const mockMovements = [{ id: 1, type: "CREATION" }];
             service.actualizar.mockResolvedValue(mockEntidad);
-            service.obtenerMovements.mockResolvedValue(mockMovements);
 
             await controller.actualizar(req, res);
 
             expect(service.actualizar).toHaveBeenCalledWith("5", "Nuevo Nombre", 1);
-            expect(service.obtenerMovements).toHaveBeenCalledWith("5");
             expect(res.json).toHaveBeenCalledWith({
                 message: "Entidad financiera actualizada con éxito",
-                data: { ...mockEntidad, movements: mockMovements },
+                data: mockEntidad,
             });
         });
 

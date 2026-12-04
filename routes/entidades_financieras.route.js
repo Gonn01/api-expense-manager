@@ -7,6 +7,8 @@ const controller = makeEntidadesFinancierasController();
 
 router.get("/", controller.listar);
 router.get("/:id", controller.obtenerPorId);
+router.get("/:id/gastos", controller.listarGastos);
+router.get("/:id/movements", controller.listarMovements);
 router.post("/", controller.crear);
 router.delete("/:id", controller.eliminar);
 router.put("/:id", controller.actualizar);

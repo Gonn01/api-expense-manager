@@ -168,7 +168,7 @@ export class SettlementRepository {
         return rows[0];
     }
 
-    async listSnapshots(userId) {
+    async listSnapshots(userId, { before = null, from = null, to = null, limit }) {
         return await executeQuery(
             `SELECT s.id, s.month, s.started_at, s.finished_at, s.totals, s.created_at,
                     (SELECT COUNT(*)
@@ -184,8 +184,14 @@ export class SettlementRepository {
                        AND m.movement_type = 'PENDING_PAYMENT')::int AS pending_count
              FROM settlement_snapshots s
              WHERE s.user_id = $1
-             ORDER BY s.finished_at DESC`,
-            [userId],
+               AND ($2::int IS NULL OR (s.finished_at, s.id) <
+                    (SELECT b.finished_at, b.id FROM settlement_snapshots b
+                     WHERE b.id = $2::int AND b.user_id = $1))
+               AND ($3::timestamptz IS NULL OR s.finished_at >= $3::timestamptz)
+               AND ($4::timestamptz IS NULL OR s.finished_at <= $4::timestamptz)
+             ORDER BY s.finished_at DESC, s.id DESC
+             LIMIT $5`,
+            [userId, before, from, to, limit],
         );
     }
 
