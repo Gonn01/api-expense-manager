@@ -25,7 +25,6 @@ export function makeCompartidosController() {
         edicionesRepository: new EdicionesCompartidasRepository(),
         gastosRepository,
         movementsRepository,
-        settlementRepository,
     });
 
     const compartidosService = new CompartidosService({

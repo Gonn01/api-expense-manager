@@ -290,14 +290,11 @@ export class GastosService {
     }
 
     async #detalle(id, userId, known = {}) {
-        const [rows, movements, categories, siblings, session, sharedState] = await Promise.all([
+        const [rows, movements, categories, siblings, sharedState] = await Promise.all([
             this.gastosRepository.getById(id),
             this.movementsRepository.getMovementsByGasto(id),
             this.categoriasRepository.getCategoriasByGasto(id),
             known.siblings ?? this.gastosRepository.getSharedSibling(id),
-            known.session !== undefined || known.marked !== undefined
-                ? known.session
-                : this.getOpenSettlementSession(userId),
             this.gastosRepository.getSharedState(id),
         ]);
         const gasto = rows[0];
@@ -318,11 +315,9 @@ export class GastosService {
         let editLocks = null;
         let sharedEditLocks = null;
         if (gasto.financial_entity_id) {
-            const marked =
-                known.marked ?? (session ? await this.settlementRepository.hasItem(session.id, id) : false);
-            editLocks = this.#computeEditLocks(gasto, { hasSibling: Boolean(siblings?.length), marked });
+            editLocks = this.#computeEditLocks(gasto, { hasSibling: Boolean(siblings?.length) });
             if (sibling && gasto.status === ExpenseStatus.ACTIVE && !pendingEdit) {
-                sharedEditLocks = this.#computeEditLocks(gasto, { marked, ignoreShared: true });
+                sharedEditLocks = this.#computeEditLocks(gasto, { ignoreShared: true });
             }
         }
 
@@ -447,33 +442,14 @@ export class GastosService {
         };
     }
 
-    async #levantarPostergacionParaPagar(gasto) {
-        if (!gasto.is_postponed) return;
-        await Promise.all([
-            this.gastosRepository.setPostponed(gasto.id, false),
-            this.movementsRepository.createGastoLog(gasto.id, MovementType.UNPOSTPONED),
-            this.#logEntidad(
-                gasto.financial_entity_id,
-                MovementType.UNPOSTPONED,
-                `Postergación quitada al registrar el pago: "${gasto.name}"`,
-            ),
-        ]);
-    }
-
     #modo(fixed, quotas) {
         if (fixed) return "fixed";
         return Number(quotas) > 1 ? "installment" : "single";
     }
 
-    async #editLockContext(gasto, userId) {
-        const [siblings, session] = await Promise.all([
-            this.gastosRepository.getSharedSibling(gasto.id),
-            this.getOpenSettlementSession(userId),
-        ]);
-        const marked = session
-            ? await this.settlementRepository.hasItem(session.id, gasto.id)
-            : false;
-        return { hasSibling: Boolean(siblings?.length), marked };
+    async #editLockContext(gasto) {
+        const siblings = await this.gastosRepository.getSharedSibling(gasto.id);
+        return { hasSibling: Boolean(siblings?.length) };
     }
 
     #computeEditLocks(gasto, context) {
@@ -489,7 +465,7 @@ export class GastosService {
             const next = this.#normalizarUpdate(input, current);
 
             const [lockContext, currentCategories] = await Promise.all([
-                this.#editLockContext(current, userId),
+                this.#editLockContext(current),
                 next.category_ids ? this.categoriasRepository.getCategoriasByGasto(id) : [],
             ]);
 
@@ -605,7 +581,7 @@ export class GastosService {
                 );
             }
 
-            return await this.#detalle(id, userId, { marked: lockContext.marked });
+            return await this.#detalle(id, userId);
         });
     }
 
@@ -663,10 +639,9 @@ export class GastosService {
             await this.#getOwnedWithOwner(id, userId);
             await this.gastosRepository.lockPurchases([id]);
 
-            const [[gasto], [estado], session] = await Promise.all([
+            const [[gasto], [estado]] = await Promise.all([
                 this.gastosRepository.getById(id),
                 this.gastosRepository.getSharedState(id),
-                this.getOpenSettlementSession(userId),
             ]);
             if (!gasto) throw customError(ErrorCode.GASTO_NOT_FOUND);
 
@@ -692,10 +667,7 @@ export class GastosService {
             await this.#copiarPagos(gasto.id, copia.id);
 
             const receptor = entidad.linked_user_name ?? entidad.linked_user_email ?? "otro usuario";
-            await Promise.all([
-                this.gastosRepository.updateStatus(gasto.id, ExpenseStatus.PENDING_APPROVAL),
-                session ? this.settlementRepository.removeItem(session.id, gasto.id) : null,
-            ]);
+            await this.gastosRepository.updateStatus(gasto.id, ExpenseStatus.PENDING_APPROVAL);
             await this.#logEntidad(
                 gasto.financial_entity_id,
                 MovementType.EDITED,
@@ -967,14 +939,14 @@ export class GastosService {
         const comentario = parsePaymentComment(comment);
 
         return this.tx(async () => {
-            const session = direct ? null : await this.getOpenSettlementSession(userId, { forUpdate: true });
+            const session = await this.getOpenSettlementSession(userId, { forUpdate: true });
             const siblings = await this.gastosRepository.getSharedSibling(purchase_id, { includePendingApproval: true });
             await this.gastosRepository.lockPurchases([purchase_id, siblings[0]?.sibling_id]);
 
             const rows = await this.#getOwnedWithOwner(purchase_id, userId);
             this.#assertCuotasLibres(rows[0]);
 
-            if (session) {
+            if (session && !direct) {
                 if (rows[0].is_postponed) {
                     throw customError(ErrorCode.GASTO_POSTERGADO);
                 }
@@ -985,17 +957,15 @@ export class GastosService {
                     );
                 }
                 await this.settlementRepository.upsertItem(session.id, purchase_id);
-                return await this.#detalle(purchase_id, userId, { siblings, marked: true });
+                return await this.#detalle(purchase_id, userId, { siblings });
             }
 
-            await this.#levantarPostergacionParaPagar(rows[0]);
-
             await this.#registrarPagoOPendiente(rows[0], userId, new Date(), siblings, comentario);
-            const [, detalle] = await Promise.all([
+            await Promise.all([
                 this.gastosRepository.clearFavoriteIfFinalized(purchase_id),
-                this.#detalle(purchase_id, userId, { siblings, session: direct ? undefined : null }),
+                session ? this.settlementRepository.removeItem(session.id, purchase_id) : null,
             ]);
-            return detalle;
+            return await this.#detalle(purchase_id, userId, { siblings });
         });
     }
 

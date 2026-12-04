@@ -50,7 +50,7 @@ describe("operaciones simultáneas sobre un mismo gasto o entidad", () => {
         }
     });
 
-    it("postergar mientras se paga la última cuota no deja un gasto saldado postergado", async () => {
+    it("postergar mientras se paga la última cuota paga una sola vez y la postergación queda como la dejó postergar", async () => {
         for (let round = 0; round < ROUNDS; round++) {
             const { ana, entity } = await freshUser();
             const gasto = await createExpense(ana, entity, { amount: 100, number_of_quotas: 1 });
@@ -60,9 +60,13 @@ describe("operaciones simultáneas sobre un mismo gasto o entidad", () => {
                 ana.post(`/gastos/${gasto}/settle-quota`, { direct: true }),
             ]);
 
+            const [postergado, pagado] = responses;
             expect(responses.map((r) => r.status)).not.toContain(500);
+            expect(pagado.status).toBe(200);
             const { quotas, paid, is_postponed } = await purchase(gasto);
-            expect(is_postponed && paid >= quotas).toBe(false);
+            expect(paid).toBe(quotas);
+            expect(await countMovements(gasto, "PAYMENT")).toBe(1);
+            expect(is_postponed).toBe(postergado.status === 200);
         }
     });
 

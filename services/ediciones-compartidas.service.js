@@ -108,13 +108,11 @@ export class EdicionesCompartidasService {
         edicionesRepository,
         gastosRepository,
         movementsRepository,
-        settlementRepository,
         runInTransaction = withTransaction,
     }) {
         this.edicionesRepository = edicionesRepository;
         this.gastosRepository = gastosRepository;
         this.movementsRepository = movementsRepository;
-        this.settlementRepository = settlementRepository;
         this.tx = runInTransaction;
     }
 
@@ -123,16 +121,10 @@ export class EdicionesCompartidasService {
         return row?.name ?? null;
     }
 
-    async #estaMarcado(gastoId, ownerId) {
-        const session = await this.settlementRepository.getOpenSession(ownerId);
-        return session ? this.settlementRepository.hasItem(session.id, gastoId) : false;
-    }
-
-    async #assertAplicable(changes, gasto, ownerId) {
+    #assertAplicable(changes, gasto) {
         if (gasto.status !== ExpenseStatus.ACTIVE) throw customError(ErrorCode.GASTO_NO_ACTIVO);
 
-        const marked = await this.#estaMarcado(gasto.id, ownerId);
-        const locks = computeEditLocks(gasto, { marked, ignoreShared: true });
+        const locks = computeEditLocks(gasto, { ignoreShared: true });
         const fixed = changes.fixed_expense ?? Boolean(gasto.fixed_expense);
         const quotas = changes.number_of_quotas ?? gasto.number_of_quotas;
         const cambiaModo = modo(gasto.fixed_expense, gasto.number_of_quotas) !== modo(fixed, quotas);
@@ -243,8 +235,8 @@ export class EdicionesCompartidasService {
             const changes = normalizarCambios(input, gasto);
             if (!Object.keys(changes).length) throw customError(ErrorCode.EDICION_SIN_CAMBIOS);
 
-            await this.#assertAplicable(changes, gasto, userId);
-            await this.#assertAplicable(changes, copia, sibling.counterparty_user_id);
+            this.#assertAplicable(changes, gasto);
+            this.#assertAplicable(changes, copia);
 
             const [request] = await this.edicionesRepository.create({
                 purchaseId: gasto.id,
@@ -272,8 +264,8 @@ export class EdicionesCompartidasService {
             const [[gasto], [copia]] = await this.#gastoYCopia(request);
             if (!gasto || !copia) throw customError(ErrorCode.GASTO_NOT_FOUND);
 
-            await this.#assertAplicable(request.changes, gasto, request.requested_by_user_id);
-            await this.#assertAplicable(request.changes, copia, request.counterparty_user_id);
+            this.#assertAplicable(request.changes, gasto);
+            this.#assertAplicable(request.changes, copia);
 
             const [resolved, , , actorName] = await Promise.all([
                 this.edicionesRepository.resolve(request.id, "APPROVED", userId),

@@ -39,7 +39,6 @@ describe("EdicionesCompartidasService", () => {
     let edicionesRepository;
     let gastosRepository;
     let movementsRepository;
-    let settlementRepository;
     let service;
 
     beforeEach(() => {
@@ -60,12 +59,10 @@ describe("EdicionesCompartidasService", () => {
             getUserName: vi.fn(async () => [{ name: "Ana" }]),
         };
         movementsRepository = { createGastoLog: vi.fn(), createEntidadLog: vi.fn() };
-        settlementRepository = { getOpenSession: vi.fn(async () => null), hasItem: vi.fn(async () => false) };
         service = new EdicionesCompartidasService({
             edicionesRepository,
             gastosRepository,
             movementsRepository,
-            settlementRepository,
             runInTransaction: (fn) => fn(),
         });
     });

@@ -484,13 +484,68 @@ describe("GastosService", () => {
             expect(gastosRepository.clearFavoriteIfFinalized).toHaveBeenCalledWith(10);
         });
 
-        it("con sesión abierta: devuelve el detalle con el bloqueo de gasto marcado", async () => {
+        it("con sesión abierta: marca el gasto sin bloquear su edición", async () => {
             settlementRepository.getOpenSession.mockResolvedValue({ id: 5 });
 
             const detalle = await service.settleQuota(10, OWNER);
 
-            expect(detalle.edit_locks.amount).toMatch(/marcado en la sesión/);
+            expect(settlementRepository.upsertItem).toHaveBeenCalledWith(5, 10);
+            expect(detalle.edit_locks).not.toHaveProperty("amount");
             expect(settlementRepository.hasItem).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("settleQuota: pago directo con la sesión de cuentas abierta", () => {
+        beforeEach(() => {
+            settlementRepository.getOpenSession.mockResolvedValue({ id: 5 });
+        });
+
+        it("registra el pago y quita el gasto de la sesión, así no se vuelve a pagar al terminarla", async () => {
+            await service.settleQuota(10, OWNER, { direct: true });
+
+            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(
+                10, "PAYMENT", 100, expect.any(Date), null, null, null,
+            );
+            expect(settlementRepository.removeItem).toHaveBeenCalledWith(5, 10);
+            expect(settlementRepository.upsertItem).not.toHaveBeenCalled();
+        });
+
+        it("bloquea la sesión antes que el gasto", async () => {
+            await service.settleQuota(10, OWNER, { direct: true });
+
+            expect(settlementRepository.getOpenSession).toHaveBeenCalledWith(OWNER, { forUpdate: true });
+            expect(settlementRepository.getOpenSession.mock.invocationCallOrder[0]).toBeLessThan(
+                gastosRepository.lockPurchases.mock.invocationCallOrder[0],
+            );
+        });
+
+        it("admite el comentario", async () => {
+            await service.settleQuota(10, OWNER, { direct: true, comment: "pagado en efectivo" });
+
+            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(
+                10, "PAYMENT", 100, expect.any(Date), null, null, "pagado en efectivo",
+            );
+        });
+
+        it("paga un gasto postergado sin quitarle la postergación", async () => {
+            gasto = makeGasto({ is_postponed: true });
+
+            await service.settleQuota(10, OWNER, { direct: true });
+
+            expect(gastosRepository.setPostponed).not.toHaveBeenCalled();
+            expect(movementsRepository.createGastoLog).not.toHaveBeenCalledWith(10, "UNPOSTPONED");
+            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(
+                10, "PAYMENT", 100, expect.any(Date), null, null, null,
+            );
+        });
+
+        it("tampoco quita la postergación cuando el pago salda el gasto", async () => {
+            gasto = makeGasto({ is_postponed: true, payed_quotas: 2 });
+
+            await service.settleQuota(10, OWNER, { direct: true });
+
+            expect(gastosRepository.setPostponed).not.toHaveBeenCalled();
+            expect(movementsRepository.createGastoLog).not.toHaveBeenCalledWith(10, "UNPOSTPONED");
         });
     });
 
@@ -784,7 +839,7 @@ describe("GastosService", () => {
             ]);
             expect(movementsRepository.setPairedMovements).toHaveBeenCalledWith([[500, 900]]);
             expect(gastosRepository.updateStatus).toHaveBeenCalledWith(10, "PENDING_APPROVAL");
-            expect(settlementRepository.removeItem).toHaveBeenCalledWith(5, 10);
+            expect(settlementRepository.removeItem).not.toHaveBeenCalled();
             expect(triggerCompartidos).toHaveBeenCalledWith(INTRUSO, "compartido.nuevo", { gastoId: 10 });
         });
 
@@ -1212,8 +1267,15 @@ describe("GastosService", () => {
                 settlementRepository.hasItem.mockResolvedValue(true);
             });
 
-            it("no deja cambiar el monto", () => rejectsLocked({ amount: 1 }, "amount"));
-            it("no deja cambiar la moneda", () => rejectsLocked({ currency_type: "USD" }, "currency_type"));
+            it("deja cambiar el monto", async () => {
+                await service.update(10, OWNER, { amount: 1 });
+                expect(gastosRepository.update).toHaveBeenCalled();
+            });
+
+            it("deja cambiar la moneda", async () => {
+                await service.update(10, OWNER, { currency_type: "USD" });
+                expect(gastosRepository.update).toHaveBeenCalled();
+            });
 
             it("deja cambiar las cuotas", async () => {
                 await service.update(10, OWNER, { number_of_quotas: 6 });

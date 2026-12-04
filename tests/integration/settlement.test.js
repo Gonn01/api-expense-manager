@@ -55,6 +55,24 @@ describe("sesión de cuentas", () => {
         expect((await ana.get("/settlement/session")).data).toBeNull();
     });
 
+    it("un pago directo de un gasto marcado lo quita de la sesión y al cerrarla no se vuelve a pagar", async () => {
+        const gasto = await createExpense(ana, entity, { amount: 300, number_of_quotas: 3 });
+        const otro = await createExpense(ana, entity, { name: "Otro", amount: 50, number_of_quotas: 1 });
+        await ana.post("/settlement/session");
+        await mark(ana, gasto);
+        await mark(ana, otro);
+
+        const paid = await ana.post(`/gastos/${gasto}/settle-quota`, { direct: true, comment: "en efectivo" });
+
+        expect(paid.status).toBe(200);
+        expect((await ana.get("/settlement/session")).data.items.map((it) => it.purchase_id)).toEqual([otro]);
+
+        await ana.post("/settlement/session/finish");
+
+        expect(await paidQuotas(ana, gasto)).toBe(1);
+        expect(await paidQuotas(ana, otro)).toBe(1);
+    });
+
     it("descartar la sesión no registra pagos", async () => {
         const gasto = await createExpense(ana, entity);
         await ana.post("/settlement/session");
