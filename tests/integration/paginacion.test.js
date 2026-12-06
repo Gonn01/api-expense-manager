@@ -8,6 +8,7 @@ import {
     startApi,
     stopApi,
 } from "./support/harness.js";
+import { ErrorCode } from "../../utils/errors.js";
 
 let ana;
 let beto;
@@ -134,7 +135,7 @@ describe("gastos de una entidad por pestaña", () => {
         const response = await beto.get(`/entidades-financieras/${entity}/gastos?estado=activos`);
 
         expect(response.status).toBe(404);
-        expect(response.code).toBe("ENTIDAD_NOT_FOUND");
+        expect(response.code).toBe(ErrorCode.ENTITY_NOT_FOUND);
     });
 });
 

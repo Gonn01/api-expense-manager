@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { verifyFirebaseIdToken } from "../utils/firebase-token.js";
+import { ErrorCode } from "../utils/errors.js";
 
 describe("verifyFirebaseIdToken", () => {
     it("toma la identidad del token verificado", async () => {
@@ -32,10 +33,10 @@ describe("verifyFirebaseIdToken", () => {
         expect(identity.emailVerified).toBe(false);
     });
 
-    it("responde GOOGLE_TOKEN_INVALIDO con un token rechazado", async () => {
+    it("responde INVALID_GOOGLE_TOKEN con un token rechazado", async () => {
         const auth = { verifyIdToken: vi.fn().mockRejectedValue(Object.assign(new Error("bad"), { code: "auth/argument-error" })) };
 
-        await expect(verifyFirebaseIdToken("falso", auth)).rejects.toMatchObject({ code: "GOOGLE_TOKEN_INVALIDO" });
+        await expect(verifyFirebaseIdToken("falso", auth)).rejects.toMatchObject({ code: ErrorCode.INVALID_GOOGLE_TOKEN });
     });
 
     it("no confunde una falla de infraestructura con un token inválido", async () => {

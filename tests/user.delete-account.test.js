@@ -3,6 +3,7 @@ import bcrypt from "bcrypt";
 import { UserController } from "../controller/user.controller.js";
 import { UserService } from "../services/user.service.js";
 import { REAUTH_MAX_AGE_SECONDS } from "../utils/reauthentication.js";
+import { ErrorCode } from "../utils/errors.js";
 
 vi.mock("../config/env.js", () => ({
     JWT_SECRET: "secreto-de-test",
@@ -93,9 +94,9 @@ describe("eliminar la cuenta", () => {
         it("rechaza sin contraseña o con una incorrecta y no borra nada", async () => {
             const service = makeService();
 
-            await expect(service.deleteAccount(1, {})).rejects.toMatchObject({ code: "CONTRASENA_INCORRECTA" });
+            await expect(service.deleteAccount(1, {})).rejects.toMatchObject({ code: ErrorCode.INCORRECT_PASSWORD });
             await expect(service.deleteAccount(1, { password: "mal" })).rejects.toMatchObject({
-                code: "CONTRASENA_INCORRECTA",
+                code: ErrorCode.INCORRECT_PASSWORD,
             });
             expect(userRepository.deleteAccountData).not.toHaveBeenCalled();
         });
@@ -120,10 +121,10 @@ describe("eliminar la cuenta", () => {
         });
 
         it("limita los intentos con la contraseña", async () => {
-            rateLimitService.consume.mockRejectedValue(Object.assign(new Error("limite"), { code: "DEMASIADOS_INTENTOS" }));
+            rateLimitService.consume.mockRejectedValue(Object.assign(new Error("limite"), { code: ErrorCode.TOO_MANY_ATTEMPTS }));
 
             await expect(makeService().deleteAccount(1, { password: "actual" })).rejects.toMatchObject({
-                code: "DEMASIADOS_INTENTOS",
+                code: ErrorCode.TOO_MANY_ATTEMPTS,
             });
             expect(userRepository.deleteAccountData).not.toHaveBeenCalled();
         });
@@ -137,7 +138,7 @@ describe("eliminar la cuenta", () => {
         });
 
         it("exige un inicio de sesión con Google", async () => {
-            await expect(makeService().deleteAccount(1, {})).rejects.toMatchObject({ code: "REAUTENTICACION_REQUERIDA" });
+            await expect(makeService().deleteAccount(1, {})).rejects.toMatchObject({ code: ErrorCode.REAUTHENTICATION_REQUIRED });
             expect(verifyIdToken).not.toHaveBeenCalled();
         });
 
@@ -148,7 +149,7 @@ describe("eliminar la cuenta", () => {
             });
 
             await expect(makeService().deleteAccount(1, { idToken: "token" })).rejects.toMatchObject({
-                code: "REAUTENTICACION_REQUERIDA",
+                code: ErrorCode.REAUTHENTICATION_REQUIRED,
             });
             expect(userRepository.deleteAccountData).not.toHaveBeenCalled();
         });
@@ -157,7 +158,7 @@ describe("eliminar la cuenta", () => {
             verifyIdToken.mockResolvedValue({ firebaseId: "fb-otro", authTime: nowSeconds });
 
             await expect(makeService().deleteAccount(1, { idToken: "token" })).rejects.toMatchObject({
-                code: "REAUTENTICACION_REQUERIDA",
+                code: ErrorCode.REAUTHENTICATION_REQUIRED,
             });
         });
 

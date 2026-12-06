@@ -61,7 +61,7 @@ export class FirebaseIdentity {
         const result = await this.#call("signInWithPassword", { email, password, returnSecureToken: true });
         if (result.ok) return { idToken: result.data.idToken, uid: result.data.localId };
         if (INVALID_CREDENTIALS.has(result.code)) return null;
-        if (result.code === "TOO_MANY_ATTEMPTS_TRY_LATER") throw customError(ErrorCode.DEMASIADOS_INTENTOS);
+        if (result.code === "TOO_MANY_ATTEMPTS_TRY_LATER") throw customError(ErrorCode.TOO_MANY_ATTEMPTS);
         throw this.#unexpected("signInWithPassword", result.code);
     }
 
@@ -72,7 +72,7 @@ export class FirebaseIdentity {
     async signUp(email, password, name) {
         const result = await this.#call("signUp", { email, password, displayName: name, returnSecureToken: true });
         if (result.ok) return { idToken: result.data.idToken, uid: result.data.localId };
-        if (result.code === "EMAIL_EXISTS") throw customError(ErrorCode.EMAIL_YA_REGISTRADO);
+        if (result.code === "EMAIL_EXISTS") throw customError(ErrorCode.EMAIL_ALREADY_REGISTERED);
         if (result.code === "WEAK_PASSWORD") throw weakPassword();
         if (result.code === "INVALID_EMAIL") {
             throw customError(ErrorCode.VALIDATION_ERROR, { message: "El email no es válido.", details: { field: "email" } });
@@ -83,14 +83,14 @@ export class FirebaseIdentity {
     async sendVerificationEmail(idToken, language) {
         const result = await this.#call("sendOobCode", { requestType: "VERIFY_EMAIL", idToken }, language);
         if (result.ok) return;
-        if (result.code === "TOO_MANY_ATTEMPTS_TRY_LATER") throw customError(ErrorCode.DEMASIADOS_INTENTOS);
+        if (result.code === "TOO_MANY_ATTEMPTS_TRY_LATER") throw customError(ErrorCode.TOO_MANY_ATTEMPTS);
         throw this.#unexpected("sendOobCode VERIFY_EMAIL", result.code);
     }
 
     async sendPasswordResetEmail(email, language) {
         const result = await this.#call("sendOobCode", { requestType: "PASSWORD_RESET", email }, language);
         if (result.ok || result.code === "EMAIL_NOT_FOUND") return;
-        if (result.code === "TOO_MANY_ATTEMPTS_TRY_LATER") throw customError(ErrorCode.DEMASIADOS_INTENTOS);
+        if (result.code === "TOO_MANY_ATTEMPTS_TRY_LATER") throw customError(ErrorCode.TOO_MANY_ATTEMPTS);
         throw this.#unexpected("sendOobCode PASSWORD_RESET", result.code);
     }
 

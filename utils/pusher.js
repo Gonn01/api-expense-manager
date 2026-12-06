@@ -3,6 +3,7 @@ import { afterCommit } from "../db.js";
 import { PUSHER_APP_ID, PUSHER_CLUSTER, PUSHER_KEY, PUSHER_SECRET } from "../config/env.js";
 import { NOTIFICACION_NUEVA_EVENT } from "./enums.js";
 import { realtimePayload } from "./realtime-payload.js";
+import { logRed } from "./logs-custom.js";
 import { makeNotificationRecorder, makePushSender } from "../factories/notification-delivery.factory.js";
 
 const registrarNotificacion = makeNotificationRecorder();
@@ -23,7 +24,7 @@ const publish = async (channel, event, data) => {
     try {
         await pusher.trigger(channel, event, realtimePayload(data));
     } catch (err) {
-        console.error(`Pusher error [${event}]:`, err.message);
+        logRed(`Pusher error [${event}]:`, err.message);
     }
 };
 

@@ -101,7 +101,7 @@ export class GastosService {
     }
 
     async #assertOwner(gasto, userId, { allowReceiver = false } = {}) {
-        if (userId == null) throw customError(ErrorCode.NO_AUTORIZADO);
+        if (userId == null) throw customError(ErrorCode.NOT_AUTHORIZED);
 
         if (gasto.financial_entity_id) {
             const entidad = await this.entidadesFinancierasRepository.getById(
@@ -113,37 +113,37 @@ export class GastosService {
             return;
         }
 
-        throw customError(ErrorCode.NO_AUTORIZADO);
+        throw customError(ErrorCode.NOT_AUTHORIZED);
     }
 
     async #getOwned(id, userId, options) {
         const rows = await this.gastosRepository.getById(id);
-        if (rows.length === 0) throw customError(ErrorCode.GASTO_NOT_FOUND);
+        if (rows.length === 0) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
         await this.#assertOwner(rows[0], userId, options);
         return rows;
     }
 
     async #getOwnedWithOwner(id, userId) {
-        if (userId == null) throw customError(ErrorCode.NO_AUTORIZADO);
-        if (!/^\d+$/.test(String(id))) throw customError(ErrorCode.GASTO_NOT_FOUND);
+        if (userId == null) throw customError(ErrorCode.NOT_AUTHORIZED);
+        if (!/^\d+$/.test(String(id))) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
 
         const [row] = await this.gastosRepository.getByIdsWithOwner([String(id)], userId);
-        if (!row) throw customError(ErrorCode.GASTO_NOT_FOUND);
+        if (!row) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
         const { owned, ...gasto } = row;
-        if (!owned) throw customError(ErrorCode.NO_AUTORIZADO);
+        if (!owned) throw customError(ErrorCode.NOT_AUTHORIZED);
         return [gasto];
     }
 
     async assertOwnedAll(ids, userId) {
-        if (userId == null) throw customError(ErrorCode.NO_AUTORIZADO);
+        if (userId == null) throw customError(ErrorCode.NOT_AUTHORIZED);
 
         const wanted = [...new Set(ids.map(String))];
         if (wanted.length === 0) return;
-        if (wanted.some((id) => !/^\d+$/.test(id))) throw customError(ErrorCode.NO_AUTORIZADO);
+        if (wanted.some((id) => !/^\d+$/.test(id))) throw customError(ErrorCode.NOT_AUTHORIZED);
 
         const rows = await this.gastosRepository.getOwnedIds(wanted, userId);
         const owned = new Set(rows.map((r) => String(r.id)));
-        if (wanted.some((id) => !owned.has(id))) throw customError(ErrorCode.NO_AUTORIZADO);
+        if (wanted.some((id) => !owned.has(id))) throw customError(ErrorCode.NOT_AUTHORIZED);
     }
 
     #isFullyPaid({ fixed_expense, payed_quotas, number_of_quotas }) {
@@ -152,7 +152,7 @@ export class GastosService {
 
     #assertQuotasRestantes(gasto) {
         if (this.#isFullyPaid(gasto)) {
-            throw customError(ErrorCode.GASTO_YA_SALDADO);
+            throw customError(ErrorCode.EXPENSE_ALREADY_PAID);
         }
     }
 
@@ -179,10 +179,10 @@ export class GastosService {
     }
 
     #assertCuotasLibres(gasto) {
-        if (this.#sinAceptar(gasto)) throw customError(ErrorCode.GASTO_NO_ACTIVO);
+        if (this.#sinAceptar(gasto)) throw customError(ErrorCode.EXPENSE_NOT_ACTIVE);
         this.#assertQuotasRestantes(gasto);
         if (this.#cuotasCubiertas(gasto)) {
-            throw customError(ErrorCode.GASTO_CUOTAS_CUBIERTAS);
+            throw customError(ErrorCode.EXPENSE_QUOTAS_COVERED);
         }
     }
 
@@ -192,10 +192,10 @@ export class GastosService {
         const rows = await this.gastosRepository.getByIdsWithOwner(valid, userId);
         const errores = new Map();
         for (const gasto of rows) {
-            if (this.#sinAceptar(gasto)) errores.set(Number(gasto.id), ErrorCode.GASTO_NO_ACTIVO);
-            else if (this.#isFullyPaid(gasto)) errores.set(Number(gasto.id), ErrorCode.GASTO_YA_SALDADO);
-            else if (gasto.is_postponed) errores.set(Number(gasto.id), ErrorCode.GASTO_POSTERGADO);
-            else if (this.#cuotasCubiertas(gasto)) errores.set(Number(gasto.id), ErrorCode.GASTO_CUOTAS_CUBIERTAS);
+            if (this.#sinAceptar(gasto)) errores.set(Number(gasto.id), ErrorCode.EXPENSE_NOT_ACTIVE);
+            else if (this.#isFullyPaid(gasto)) errores.set(Number(gasto.id), ErrorCode.EXPENSE_ALREADY_PAID);
+            else if (gasto.is_postponed) errores.set(Number(gasto.id), ErrorCode.EXPENSE_POSTPONED);
+            else if (this.#cuotasCubiertas(gasto)) errores.set(Number(gasto.id), ErrorCode.EXPENSE_QUOTAS_COVERED);
         }
         return errores;
     }
@@ -208,8 +208,8 @@ export class GastosService {
             ]);
             return detalle;
         } catch (err) {
-            if (err?.code === ErrorCode.GASTO_NOT_FOUND && (await this.#esPausadoPropio(id, userId))) {
-                throw customError(ErrorCode.GASTO_EN_PAUSA);
+            if (err?.code === ErrorCode.EXPENSE_NOT_FOUND && (await this.#esPausadoPropio(id, userId))) {
+                throw customError(ErrorCode.EXPENSE_PAUSED);
             }
             throw err;
         }
@@ -472,7 +472,7 @@ export class GastosService {
             };
             for (const [field, didChange] of Object.entries(changed)) {
                 if (didChange && locks[field]) {
-                    throw customError(ErrorCode.GASTO_CAMPO_NO_EDITABLE, {
+                    throw customError(ErrorCode.EXPENSE_FIELD_NOT_EDITABLE, {
                         message: locks[field],
                         details: { field },
                     });
@@ -493,10 +493,10 @@ export class GastosService {
                     this.entidadesFinancierasRepository.getById(next.financial_entity_id, userId),
                     this.entidadesFinancierasRepository.getById(current.financial_entity_id, userId),
                 ]);
-                if (!entidadNueva) throw customError(ErrorCode.ENTIDAD_FINANCIERA_NOT_FOUND);
+                if (!entidadNueva) throw customError(ErrorCode.FINANCIAL_ENTITY_NOT_FOUND);
 
                 if (entidadNueva.linked_user_id || entidadActual?.linked_user_id) {
-                    throw customError(ErrorCode.GASTO_ENTIDAD_NO_EDITABLE, {
+                    throw customError(ErrorCode.EXPENSE_ENTITY_NOT_EDITABLE, {
                         message: "Un gasto no se puede mover desde o hacia una entidad compartida con otro usuario.",
                     });
                 }
@@ -534,7 +534,7 @@ export class GastosService {
             const editDetail = changes.length ? changes.join("\n") : null;
 
             const [row] = await this.gastosRepository.update(id, next);
-            if (!row) throw customError(ErrorCode.GASTO_NOT_FOUND);
+            if (!row) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
 
             await Promise.all([
                 changes.length
@@ -585,7 +585,7 @@ export class GastosService {
             const row = await this.gastosRepository.delete(id);
 
             if (!row || row.length === 0) {
-                throw customError(ErrorCode.GASTO_NOT_FOUND);
+                throw customError(ErrorCode.EXPENSE_NOT_FOUND);
             }
 
             await this.settlementRepository?.removeFromOpenSessions([id]);
@@ -609,7 +609,7 @@ export class GastosService {
         }
 
         const [row] = await this.gastosRepository.deletePaused(gasto.id);
-        if (!row) throw customError(ErrorCode.GASTO_NOT_FOUND);
+        if (!row) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
 
         await this.movementsRepository.createGastoLog(gasto.id, MovementType.DELETE);
         await this.#logEntidad(
@@ -632,7 +632,7 @@ export class GastosService {
 
             await this.gastosRepository.lockPurchases([id]);
             const [gasto] = await this.gastosRepository.getById(id);
-            if (!gasto) throw customError(ErrorCode.GASTO_NOT_FOUND);
+            if (!gasto) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
             await this.pausaGastosService.assertPausable([gasto]);
 
             const row = await this.pausaGastosService.aplicar(gasto, { paused: true, userId });
@@ -644,10 +644,10 @@ export class GastosService {
     async reanudar(id, userId) {
         return this.tx(async () => {
             const [gasto] = await this.gastosRepository.getByIdIncludingDeleted(id);
-            if (!gasto) throw customError(ErrorCode.GASTO_NOT_FOUND);
+            if (!gasto) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
 
             await this.#assertOwner(gasto, userId);
-            if (!isPaused(gasto)) throw customError(ErrorCode.GASTO_NO_PAUSADO);
+            if (!isPaused(gasto)) throw customError(ErrorCode.EXPENSE_NOT_PAUSED);
 
             const [sibling] = await this.gastosRepository.getSharedSibling(id, { includePaused: true });
             if (sibling) {
@@ -665,16 +665,16 @@ export class GastosService {
     async restaurar(id, userId) {
         return this.tx(async () => {
             const [gasto] = await this.gastosRepository.getByIdIncludingDeleted(id);
-            if (!gasto) throw customError(ErrorCode.GASTO_NOT_FOUND);
+            if (!gasto) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
 
             await this.#assertOwner(gasto, userId);
-            if (gasto.deleted && gasto.is_paused) throw customError(ErrorCode.GASTO_PAUSADO);
+            if (gasto.deleted && gasto.is_paused) throw customError(ErrorCode.PAUSED_EXPENSE_NOT_RESTORABLE);
 
             const [estado] = await this.gastosRepository.getSharedState(id);
-            if (estado?.was_shared) throw customError(ErrorCode.GASTO_COMPARTIDO_NO_RESTAURABLE);
+            if (estado?.was_shared) throw customError(ErrorCode.SHARED_EXPENSE_NOT_RESTORABLE);
 
             const [restored] = await this.gastosRepository.restore(id);
-            if (!restored) throw customError(ErrorCode.GASTO_NOT_FOUND);
+            if (!restored) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
 
             await this.movementsRepository.createGastoLog(id, MovementType.RESTORE);
             await this.#logEntidad(
@@ -704,11 +704,11 @@ export class GastosService {
                 this.gastosRepository.getById(id),
                 this.gastosRepository.getSharedState(id),
             ]);
-            if (!gasto) throw customError(ErrorCode.GASTO_NOT_FOUND);
+            if (!gasto) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
 
             const [entidad] = await this.entidadesFinancierasRepository.getById(gasto.financial_entity_id, userId);
             if (!entidad?.linked_user_id || estado?.was_shared || gasto.status !== ExpenseStatus.ACTIVE) {
-                throw customError(ErrorCode.GASTO_NO_COMPARTIBLE);
+                throw customError(ErrorCode.EXPENSE_NOT_SHAREABLE);
             }
 
             const [copia] = await this.gastosRepository.create({
@@ -844,7 +844,7 @@ export class GastosService {
             : parseQuotas(number_of_quotas, fixed_expense);
 
         if (postponed && this.#isFullyPaid({ fixed_expense, payed_quotas, number_of_quotas })) {
-            throw customError(ErrorCode.GASTO_PAGADO_NO_POSTERGABLE);
+            throw customError(ErrorCode.PAID_EXPENSE_NOT_POSTPONABLE);
         }
 
         const usaEntidadPago = payment_entity_id && String(payment_entity_id) !== String(financial_entity_id);
@@ -862,8 +862,8 @@ export class GastosService {
                     ? this.entidadesFinancierasRepository.getById(payment_entity_id, userId)
                     : null,
             ]);
-            if (!entidad.length) throw customError(ErrorCode.ENTIDAD_FINANCIERA_NOT_FOUND);
-            if (usaEntidadPago && !entidadPago.length) throw customError(ErrorCode.ENTIDAD_PAGO_NOT_FOUND);
+            if (!entidad.length) throw customError(ErrorCode.FINANCIAL_ENTITY_NOT_FOUND);
+            if (usaEntidadPago && !entidadPago.length) throw customError(ErrorCode.PAYMENT_ENTITY_NOT_FOUND);
 
             const rows = await this.#crearCompraConLogs({
                 financial_entity_id,
@@ -952,7 +952,7 @@ export class GastosService {
             const [current] = await this.#getOwnedWithOwner(id, userId);
 
             if (value && this.#isFullyPaid(current)) {
-                throw customError(ErrorCode.GASTO_PAGADO_NO_POSTERGABLE);
+                throw customError(ErrorCode.PAID_EXPENSE_NOT_POSTPONABLE);
             }
             if (value === current.is_postponed) return current;
 
@@ -972,7 +972,7 @@ export class GastosService {
             await this.#avisarContraparte(
                 id,
                 userId,
-                value ? PusherEvent.GASTO_POSTERGADO : PusherEvent.GASTO_POSTERGACION_QUITADA,
+                value ? PusherEvent.EXPENSE_POSTPONED : PusherEvent.GASTO_POSTERGACION_QUITADA,
                 { gastoName: current.name },
             );
             return row;
@@ -998,7 +998,7 @@ export class GastosService {
     }
 
     async settleQuota(purchase_id, userId, { direct = false, comment, quotas } = {}) {
-        if (!/^\d+$/.test(String(purchase_id))) throw customError(ErrorCode.GASTO_NOT_FOUND);
+        if (!/^\d+$/.test(String(purchase_id))) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
         const comentario = parsePaymentComment(comment);
         const cantidad = parsePaymentQuotas(quotas);
 
@@ -1020,7 +1020,7 @@ export class GastosService {
                     );
                 }
                 if (rows[0].is_postponed) {
-                    throw customError(ErrorCode.GASTO_POSTERGADO);
+                    throw customError(ErrorCode.EXPENSE_POSTPONED);
                 }
                 if (comentario) {
                     throw invalidField(
@@ -1043,7 +1043,7 @@ export class GastosService {
 
     async effectSettlementBatch(purchaseIds, userId, paymentDate = new Date()) {
         return this.tx(async () => {
-            if (userId == null) throw customError(ErrorCode.NO_AUTORIZADO);
+            if (userId == null) throw customError(ErrorCode.NOT_AUTHORIZED);
             const ids = [...new Set(purchaseIds.map(String))].filter((id) => /^\d+$/.test(id));
             if (!ids.length) return { kept: [], discarded: purchaseIds.map(Number), payments: {} };
 
@@ -1241,7 +1241,7 @@ export class GastosService {
     async #revertirMovimiento(gasto, movement, userId) {
         if (movement.movement_type === MovementType.PENDING_PAYMENT) {
             if (String(movement.created_by_user_id) !== String(userId)) {
-                throw customError(ErrorCode.PAGO_REGISTRADO_POR_OTRO);
+                throw customError(ErrorCode.PAYMENT_REGISTERED_BY_OTHER);
             }
             await this.pagosCompartidosService.retirar(movement.id, userId);
             return "retirado";
@@ -1254,7 +1254,7 @@ export class GastosService {
         }
 
         const [reverted] = await this.movementsRepository.revertPaymentsByIds([movement.id]);
-        if (!reverted) throw customError(ErrorCode.PAGO_NOT_FOUND);
+        if (!reverted) throw customError(ErrorCode.PAYMENT_NOT_FOUND);
         await this.movementsRepository.createGastoLog(gasto.id, MovementType.REFUND, reverted.amount ?? null, new Date());
         return "revertido";
     }
@@ -1264,7 +1264,7 @@ export class GastosService {
             const [gasto] = await this.#getOwnedWithOwner(purchase_id, userId);
             const [movement] = await this.movementsRepository.getPaymentById(movementId);
             if (!movement || String(movement.purchase_id) !== String(gasto.id)) {
-                throw customError(ErrorCode.PAGO_NOT_FOUND);
+                throw customError(ErrorCode.PAYMENT_NOT_FOUND);
             }
             return await this.#revertirMovimiento(gasto, movement, userId);
         });
@@ -1275,11 +1275,11 @@ export class GastosService {
     async refundCuota(purchase_id, userId) {
         return this.tx(async () => {
             const rows = await this.#getOwned(purchase_id, userId);
-            if (rows[0].payed_quotas === 0) throw customError(ErrorCode.SIN_CUOTAS_PARA_REVERTIR);
+            if (rows[0].payed_quotas === 0) throw customError(ErrorCode.NO_QUOTAS_TO_REVERT);
 
             const movements = await this.movementsRepository.getMovementsByGasto(purchase_id);
             const ultimo = this.#ultimoPago(movements);
-            if (!ultimo) throw customError(ErrorCode.SIN_CUOTAS_PARA_REVERTIR);
+            if (!ultimo) throw customError(ErrorCode.NO_QUOTAS_TO_REVERT);
 
             await this.#revertirMovimiento(rows[0], ultimo, userId);
             return await this.gastosRepository.getById(purchase_id);
@@ -1288,7 +1288,7 @@ export class GastosService {
 
     async settleQuotasLote(purchaseIds, userId) {
         if (!Array.isArray(purchaseIds) || purchaseIds.length === 0) {
-            throw customError(ErrorCode.LISTA_IDS_INVALIDA);
+            throw customError(ErrorCode.INVALID_ID_LIST);
         }
 
         return this.tx(async () => {

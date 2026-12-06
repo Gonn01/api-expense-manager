@@ -137,12 +137,12 @@ describe("EntidadesFinancierasController", () => {
         it("responde con el error del vínculo cuando no se puede vincular", async () => {
             const req = makeReq({ body: { name: "Banco Galicia", email: "beto@test.com" } });
             const res = makeRes();
-            service.crear.mockRejectedValue(customError(ErrorCode.ENTIDAD_YA_VINCULADA));
+            service.crear.mockRejectedValue(customError(ErrorCode.ENTITY_ALREADY_LINKED));
 
             await controller.crear(req, res);
 
             expect(res.status).toHaveBeenCalledWith(400);
-            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: "ENTIDAD_YA_VINCULADA" }));
+            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: ErrorCode.ENTITY_ALREADY_LINKED }));
         });
 
         it("responde 400 cuando falta el campo name", async () => {
@@ -152,7 +152,7 @@ describe("EntidadesFinancierasController", () => {
             await controller.crear(req, res);
 
             expect(res.status).toHaveBeenCalledWith(400);
-            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Falta el campo 'name'", code: "VALIDATION_ERROR" }));
+            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Falta el campo 'name'", code: ErrorCode.VALIDATION_ERROR }));
             expect(service.crear).not.toHaveBeenCalled();
         });
 
@@ -170,13 +170,13 @@ describe("EntidadesFinancierasController", () => {
         it("responde 400 cuando la entidad ya existe", async () => {
             const req = makeReq({ body: { name: "Banco Galicia" } });
             const res = makeRes();
-            service.crear.mockRejectedValue(customError(ErrorCode.ENTIDAD_YA_EXISTE));
+            service.crear.mockRejectedValue(customError(ErrorCode.ENTITY_ALREADY_EXISTS));
 
             await controller.crear(req, res);
 
             expect(res.status).toHaveBeenCalledWith(400);
             expect(res.json).toHaveBeenCalledWith(
-                expect.objectContaining({ error: "Ya existe esta entidad", code: "ENTIDAD_YA_EXISTE" }),
+                expect.objectContaining({ error: "Ya existe esta entidad", code: ErrorCode.ENTITY_ALREADY_EXISTS }),
             );
         });
     });
@@ -304,26 +304,26 @@ describe("EntidadesFinancierasController", () => {
         it("responde 400 cuando ya existe otra entidad con ese nombre", async () => {
             const req = makeReq({ params: { id: "5" }, body: { name: "Nombre Repetido" } });
             const res = makeRes();
-            service.actualizar.mockRejectedValue(customError(ErrorCode.ENTIDAD_YA_EXISTE));
+            service.actualizar.mockRejectedValue(customError(ErrorCode.ENTITY_ALREADY_EXISTS));
 
             await controller.actualizar(req, res);
 
             expect(res.status).toHaveBeenCalledWith(400);
             expect(res.json).toHaveBeenCalledWith(
-                expect.objectContaining({ error: "Ya existe esta entidad", code: "ENTIDAD_YA_EXISTE" }),
+                expect.objectContaining({ error: "Ya existe esta entidad", code: ErrorCode.ENTITY_ALREADY_EXISTS }),
             );
         });
 
         it("responde 404 cuando la entidad no existe", async () => {
             const req = makeReq({ params: { id: "5" }, body: { name: "Nuevo Nombre" } });
             const res = makeRes();
-            service.actualizar.mockRejectedValue(customError(ErrorCode.ENTIDAD_NOT_FOUND));
+            service.actualizar.mockRejectedValue(customError(ErrorCode.ENTITY_NOT_FOUND));
 
             await controller.actualizar(req, res);
 
             expect(res.status).toHaveBeenCalledWith(404);
             expect(res.json).toHaveBeenCalledWith(
-                expect.objectContaining({ error: "Entidad no encontrada", code: "ENTIDAD_NOT_FOUND" }),
+                expect.objectContaining({ error: "Entidad no encontrada", code: ErrorCode.ENTITY_NOT_FOUND }),
             );
         });
     });

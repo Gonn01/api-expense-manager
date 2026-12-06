@@ -14,18 +14,18 @@ export class PausaGastosService {
     }
 
     async assertPausable(gastos) {
-        if (gastos.some((g) => g.status !== ExpenseStatus.ACTIVE)) throw customError(ErrorCode.GASTO_NO_ACTIVO);
-        if (gastos.some(isFullyPaid)) throw customError(ErrorCode.GASTO_PAGADO_NO_PAUSABLE);
-        if (gastos.some((g) => Number(g.pending_quotas) > 0)) throw customError(ErrorCode.GASTO_PAGOS_EN_CURSO);
+        if (gastos.some((g) => g.status !== ExpenseStatus.ACTIVE)) throw customError(ErrorCode.EXPENSE_NOT_ACTIVE);
+        if (gastos.some(isFullyPaid)) throw customError(ErrorCode.PAID_EXPENSE_NOT_PAUSABLE);
+        if (gastos.some((g) => Number(g.pending_quotas) > 0)) throw customError(ErrorCode.EXPENSE_PAYMENTS_IN_PROGRESS);
         const reversiones = await this.movementsRepository.getPendingReversalIds(gastos.map((g) => g.id));
-        if (reversiones.length) throw customError(ErrorCode.GASTO_PAGOS_EN_CURSO);
+        if (reversiones.length) throw customError(ErrorCode.EXPENSE_PAYMENTS_IN_PROGRESS);
     }
 
     async aplicar(gasto, { paused, userId = null }) {
         const [row] = paused
             ? await this.gastosRepository.pause(gasto.id)
             : await this.gastosRepository.resume(gasto.id);
-        if (!row) throw customError(paused ? ErrorCode.GASTO_NOT_FOUND : ErrorCode.GASTO_NO_PAUSADO);
+        if (!row) throw customError(paused ? ErrorCode.EXPENSE_NOT_FOUND : ErrorCode.EXPENSE_NOT_PAUSED);
 
         if (paused && this.settlementRepository) await this.settlementRepository.removeFromOpenSessions([gasto.id]);
 

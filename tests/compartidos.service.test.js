@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { ErrorCode } from "../utils/errors.js";
 
 vi.mock("../utils/pusher.js", () => ({ triggerCompartidos: vi.fn() }));
 vi.mock("../db.js", () => ({ withTransaction: (fn) => fn(), bestEffort: (fn) => fn() }));
@@ -179,7 +180,7 @@ describe("CompartidosService.rechazar", () => {
             .mockResolvedValueOnce([{ ...GASTO, status: "ACTIVE" }]);
 
         await expect(service.rechazar(GASTO.id, RECEPTOR)).rejects.toMatchObject({
-            code: "GASTO_NO_PENDIENTE_APROBACION",
+            code: ErrorCode.EXPENSE_NOT_PENDING_APPROVAL,
         });
 
         expect(gastosRepository.lockPurchases).toHaveBeenCalledWith([GASTO.id, GASTO.shared_from_id]);
@@ -190,7 +191,7 @@ describe("CompartidosService.rechazar", () => {
         gastosRepository.updateStatusIfPendingApproval.mockResolvedValue([]);
 
         await expect(service.rechazar(GASTO.id, RECEPTOR)).rejects.toMatchObject({
-            code: "GASTO_NO_PENDIENTE_APROBACION",
+            code: ErrorCode.EXPENSE_NOT_PENDING_APPROVAL,
         });
 
         expect(gastosRepository.updateStatus).not.toHaveBeenCalled();
@@ -273,7 +274,7 @@ describe("CompartidosService: gasto rechazado del emisor", () => {
             entidadesFinancierasRepository.getById.mockResolvedValue([{ id: 5, linked_user_id }]);
 
             await expect(service.reintentar(ORIGINAL.id, EMISOR)).rejects.toMatchObject({
-                code: "GASTO_COMPARTIDO_DESVINCULADO",
+                code: ErrorCode.SHARED_EXPENSE_UNLINKED,
             });
             expect(gastosRepository.updateStatus).not.toHaveBeenCalled();
             expect(triggerCompartidos).not.toHaveBeenCalled();
@@ -305,7 +306,7 @@ describe("CompartidosService: gasto rechazado del emisor", () => {
             gastosRepository.getSharedCopyByOriginalId.mockResolvedValue([{ ...COPIA, status: "PENDING_APPROVAL" }]);
 
             await expect(service.descartar(ORIGINAL.id, EMISOR)).rejects.toMatchObject({
-                code: "GASTO_COMPARTIDO_NO_RECHAZADO",
+                code: ErrorCode.SHARED_EXPENSE_NOT_REJECTED,
             });
             expect(gastosRepository.delete).not.toHaveBeenCalled();
         });
@@ -313,7 +314,7 @@ describe("CompartidosService: gasto rechazado del emisor", () => {
         it("no deja descartar a quien no es dueño de la entidad", async () => {
             entidadesFinancierasRepository.getById.mockResolvedValue([]);
 
-            await expect(service.descartar(ORIGINAL.id, RECEPTOR)).rejects.toMatchObject({ code: "NO_AUTORIZADO" });
+            await expect(service.descartar(ORIGINAL.id, RECEPTOR)).rejects.toMatchObject({ code: ErrorCode.NOT_AUTHORIZED });
             expect(gastosRepository.delete).not.toHaveBeenCalled();
         });
     });

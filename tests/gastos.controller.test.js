@@ -70,7 +70,7 @@ describe("GastosController", () => {
             await controller.crear(req, res);
 
             expect(res.status).toHaveBeenCalledWith(400);
-            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Faltan campos obligatorios", code: "VALIDATION_ERROR" }));
+            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Faltan campos obligatorios", code: ErrorCode.VALIDATION_ERROR }));
             expect(service.crearGasto).not.toHaveBeenCalled();
         });
 
@@ -81,7 +81,7 @@ describe("GastosController", () => {
             await controller.crear(req, res);
 
             expect(res.status).toHaveBeenCalledWith(400);
-            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Faltan campos obligatorios", code: "VALIDATION_ERROR" }));
+            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Faltan campos obligatorios", code: ErrorCode.VALIDATION_ERROR }));
         });
 
         it("responde 400 cuando falta amount", async () => {
@@ -91,7 +91,7 @@ describe("GastosController", () => {
             await controller.crear(req, res);
 
             expect(res.status).toHaveBeenCalledWith(400);
-            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Faltan campos obligatorios", code: "VALIDATION_ERROR" }));
+            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Faltan campos obligatorios", code: ErrorCode.VALIDATION_ERROR }));
         });
 
         it("con monto 0 no responde 'faltan campos': delega la validación en el servicio", async () => {
@@ -109,7 +109,7 @@ describe("GastosController", () => {
             expect(res.status).toHaveBeenCalledWith(400);
             expect(res.json).toHaveBeenCalledWith({
                 error: "El monto debe ser un número mayor a 0.",
-                code: "VALIDATION_ERROR",
+                code: ErrorCode.VALIDATION_ERROR,
                 details: { field: "amount" },
             });
         });
@@ -304,7 +304,7 @@ describe("GastosController", () => {
             await controller.settleQuotasLote(req, res);
 
             expect(res.status).toHaveBeenCalledWith(400);
-            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Debe enviar 'purchase_ids' como array no vacío", code: "VALIDATION_ERROR" }));
+            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Debe enviar 'purchase_ids' como array no vacío", code: ErrorCode.VALIDATION_ERROR }));
             expect(service.settleQuotasLote).not.toHaveBeenCalled();
         });
 
@@ -315,7 +315,7 @@ describe("GastosController", () => {
             await controller.settleQuotasLote(req, res);
 
             expect(res.status).toHaveBeenCalledWith(400);
-            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Debe enviar 'purchase_ids' como array no vacío", code: "VALIDATION_ERROR" }));
+            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Debe enviar 'purchase_ids' como array no vacío", code: ErrorCode.VALIDATION_ERROR }));
             expect(service.settleQuotasLote).not.toHaveBeenCalled();
         });
 
@@ -326,7 +326,7 @@ describe("GastosController", () => {
             await controller.settleQuotasLote(req, res);
 
             expect(res.status).toHaveBeenCalledWith(400);
-            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Debe enviar 'purchase_ids' como array no vacío", code: "VALIDATION_ERROR" }));
+            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Debe enviar 'purchase_ids' como array no vacío", code: ErrorCode.VALIDATION_ERROR }));
         });
 
         it("responde 500 cuando el servicio lanza un error", async () => {

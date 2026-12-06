@@ -120,7 +120,7 @@ export const PusherEvent = Object.freeze({
     ENTIDAD_VINCULADA: "entidad.vinculada",
     ENTIDAD_DESVINCULADA: "entidad.desvinculada",
     ENTIDAD_ELIMINADA: "entidad.eliminada",
-    GASTO_POSTERGADO: "gasto.postergado",
+    EXPENSE_POSTPONED: "gasto.postergado",
     GASTO_POSTERGACION_QUITADA: "gasto.postergacion_quitada",
 });
 

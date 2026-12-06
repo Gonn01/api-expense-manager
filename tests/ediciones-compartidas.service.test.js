@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { ErrorCode } from "../utils/errors.js";
 
 vi.mock("../utils/pusher.js", () => ({ triggerCompartidos: vi.fn() }));
 vi.mock("../db.js", () => ({ withTransaction: (fn) => fn(), bestEffort: (fn) => fn() }));
@@ -90,13 +91,13 @@ describe("EdicionesCompartidasService", () => {
         edicionesRepository.getPendingByPurchase.mockResolvedValue([PENDIENTE]);
 
         await expect(service.solicitar(10, EMISOR, { amount: 1500 })).rejects.toMatchObject({
-            code: "EDICION_YA_SOLICITADA",
+            code: ErrorCode.EDIT_ALREADY_REQUESTED,
         });
     });
 
     it("rechaza una solicitud sin cambios", async () => {
         await expect(service.solicitar(10, EMISOR, { amount: 1000 })).rejects.toMatchObject({
-            code: "EDICION_SIN_CAMBIOS",
+            code: ErrorCode.EDIT_WITHOUT_CHANGES,
         });
     });
 
@@ -106,7 +107,7 @@ describe("EdicionesCompartidasService", () => {
         ]);
 
         await expect(service.solicitar(10, EMISOR, { currency_type: "USD" })).rejects.toMatchObject({
-            code: "GASTO_CAMPO_NO_EDITABLE",
+            code: ErrorCode.EXPENSE_FIELD_NOT_EDITABLE,
         });
     });
 
@@ -166,10 +167,10 @@ describe("EdicionesCompartidasService", () => {
 
     it("rechaza un nombre vacío y no cuenta espacios como cambio", async () => {
         await expect(service.solicitar(10, EMISOR, { name: "   " })).rejects.toMatchObject({
-            code: "VALIDATION_ERROR",
+            code: ErrorCode.VALIDATION_ERROR,
         });
         await expect(service.solicitar(10, EMISOR, { name: " Cena " })).rejects.toMatchObject({
-            code: "EDICION_SIN_CAMBIOS",
+            code: ErrorCode.EDIT_WITHOUT_CHANGES,
         });
     });
 
@@ -190,7 +191,7 @@ describe("EdicionesCompartidasService", () => {
     });
 
     it("quien pidió la edición no puede aprobarla, pero sí cancelarla", async () => {
-        await expect(service.aprobar(5, EMISOR)).rejects.toMatchObject({ code: "NO_AUTORIZADO" });
+        await expect(service.aprobar(5, EMISOR)).rejects.toMatchObject({ code: ErrorCode.NOT_AUTHORIZED });
 
         await service.cancelar(5, EMISOR);
 
@@ -235,7 +236,7 @@ describe("EdicionesCompartidasService", () => {
             ]);
 
             await expect(service.solicitarPausa(10, EMISOR, true)).rejects.toMatchObject({
-                code: "GASTO_COMPARTIDO_NO_PAUSABLE",
+                code: ErrorCode.SHARED_EXPENSE_NOT_PAUSABLE,
             });
         });
 
@@ -245,7 +246,7 @@ describe("EdicionesCompartidasService", () => {
             ]);
 
             await expect(service.solicitarPausa(10, EMISOR, true)).rejects.toMatchObject({
-                code: "GASTO_PAGOS_EN_CURSO",
+                code: ErrorCode.EXPENSE_PAYMENTS_IN_PROGRESS,
             });
         });
 
@@ -290,7 +291,7 @@ describe("EdicionesCompartidasService", () => {
             ]);
 
             await expect(service.solicitarPausa(10, EMISOR, false)).rejects.toMatchObject({
-                code: "GASTO_NO_PAUSADO",
+                code: ErrorCode.EXPENSE_NOT_PAUSED,
             });
         });
     });

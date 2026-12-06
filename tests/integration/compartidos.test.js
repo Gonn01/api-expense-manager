@@ -13,6 +13,7 @@ import {
     startApi,
     stopApi,
 } from "./support/harness.js";
+import { ErrorCode } from "../../utils/errors.js";
 
 let ana;
 let beto;
@@ -382,7 +383,7 @@ describe("baja de un gasto compartido", () => {
 
         const restored = await ana.post(`/gastos/${shared.ownerExpense}/restaurar`);
         expect(restored.status).toBe(409);
-        expect(restored.code).toBe("GASTO_COMPARTIDO_NO_RESTAURABLE");
+        expect(restored.code).toBe(ErrorCode.SHARED_EXPENSE_NOT_RESTORABLE);
 
         const eliminados = await ana.get(`/entidades-financieras/${shared.ownerEntity}/gastos?estado=eliminados`);
         expect(eliminados.data.items[0].can_restore).toBe(false);
@@ -405,7 +406,7 @@ describe("compartir un gasto existente", () => {
         const gasto = await createExpense(ana, entity, { number_of_quotas: 3 });
         await ana.post(`/gastos/${gasto}/settle-quota`, { direct: true });
 
-        expect((await ana.post(`/gastos/${gasto}/compartir`)).code).toBe("GASTO_NO_COMPARTIBLE");
+        expect((await ana.post(`/gastos/${gasto}/compartir`)).code).toBe(ErrorCode.EXPENSE_NOT_SHAREABLE);
 
         await ana.put(`/entidades-financieras/${entity}/vincular-usuario`, { email: carla.email });
         const detalle = await ana.get(`/gastos/${gasto}`);
@@ -428,7 +429,7 @@ describe("compartir un gasto existente", () => {
         expect(aprobado.status).toBe(200);
         expect(await paidQuotas(carla, copia.id)).toBe(1);
         expect((await ana.get(`/gastos/${gasto}`)).data.status).toBe("ACTIVE");
-        expect((await ana.post(`/gastos/${gasto}/compartir`)).code).toBe("GASTO_NO_COMPARTIBLE");
+        expect((await ana.post(`/gastos/${gasto}/compartir`)).code).toBe(ErrorCode.EXPENSE_NOT_SHAREABLE);
     });
 
     it("un usuario ajeno no puede compartirlo", async () => {
@@ -624,7 +625,7 @@ describe("pausa de un gasto compartido", () => {
     it("no se pide la pausa con un pago por confirmar", async () => {
         await payAsAna();
 
-        expect((await ana.post(`/gastos/${shared.ownerExpense}/pausar`)).code).toBe("GASTO_PAGOS_EN_CURSO");
+        expect((await ana.post(`/gastos/${shared.ownerExpense}/pausar`)).code).toBe(ErrorCode.EXPENSE_PAYMENTS_IN_PROGRESS);
     });
 
     it("eliminar un lado pausado cierra el compartido y cancela el pedido de reanudación", async () => {

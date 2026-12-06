@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { FirebaseIdentity, emailLanguage } from "../utils/firebase-identity.js";
+import { ErrorCode } from "../utils/errors.js";
 
 vi.mock("../config/env.js", () => ({
     FIREBASE_PROJECT_ID: "proyecto",
@@ -50,16 +51,16 @@ describe("FirebaseIdentity", () => {
     it("traduce el bloqueo de Firebase a demasiados intentos", async () => {
         fetchImpl.mockResolvedValue(firebaseError("TOO_MANY_ATTEMPTS_TRY_LATER : Access disabled"));
 
-        await expect(identity.signInWithPassword("a@b.com", "x")).rejects.toMatchObject({ code: "DEMASIADOS_INTENTOS" });
+        await expect(identity.signInWithPassword("a@b.com", "x")).rejects.toMatchObject({ code: ErrorCode.TOO_MANY_ATTEMPTS });
     });
 
     it("traduce un email repetido y una contraseña débil al registrarse", async () => {
         fetchImpl.mockResolvedValueOnce(firebaseError("EMAIL_EXISTS"));
-        await expect(identity.signUp("a@b.com", "secreta", "Ana")).rejects.toMatchObject({ code: "EMAIL_YA_REGISTRADO" });
+        await expect(identity.signUp("a@b.com", "secreta", "Ana")).rejects.toMatchObject({ code: ErrorCode.EMAIL_ALREADY_REGISTERED });
 
         fetchImpl.mockResolvedValueOnce(firebaseError("WEAK_PASSWORD : Password should be at least 6 characters"));
         await expect(identity.signUp("a@b.com", "123", "Ana")).rejects.toMatchObject({
-            code: "VALIDATION_ERROR",
+            code: ErrorCode.VALIDATION_ERROR,
             details: { field: "password" },
         });
     });

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { PusherEvent } from "../utils/enums.js";
+import { ErrorCode } from "../utils/errors.js";
 
 vi.mock("../utils/pusher.js", () => ({ triggerCompartidos: vi.fn() }));
 vi.mock("../db.js", () => ({ withTransaction: (fn) => fn(), bestEffort: (fn) => fn() }));
@@ -137,7 +138,7 @@ describe("PagosCompartidosService", () => {
         });
 
         it("quien registró el pago no puede confirmarlo", async () => {
-            await expect(service.confirmar(PEND.id, EMISOR)).rejects.toMatchObject({ code: "NO_AUTORIZADO" });
+            await expect(service.confirmar(PEND.id, EMISOR)).rejects.toMatchObject({ code: ErrorCode.NOT_AUTHORIZED });
             expect(movementsRepository.confirmPendingPayment).not.toHaveBeenCalled();
         });
     });
@@ -163,7 +164,7 @@ describe("PagosCompartidosService", () => {
         });
 
         it("la contraparte no puede retirarlo", async () => {
-            await expect(service.retirar(PEND.id, RECEPTOR)).rejects.toMatchObject({ code: "NO_AUTORIZADO" });
+            await expect(service.retirar(PEND.id, RECEPTOR)).rejects.toMatchObject({ code: ErrorCode.NOT_AUTHORIZED });
             expect(movementsRepository.closePendingPayment).not.toHaveBeenCalled();
         });
     });
@@ -363,13 +364,13 @@ describe("PagosCompartidosService", () => {
                 { id: 50, purchase_id: 20, movement_type: "PAYMENT", paired_movement_id: 60, reversal_requested_by_user_id: EMISOR },
             ]);
 
-            await expect(service.solicitarReversion(50, EMISOR)).rejects.toMatchObject({ code: "REVERSION_YA_SOLICITADA" });
+            await expect(service.solicitarReversion(50, EMISOR)).rejects.toMatchObject({ code: ErrorCode.REVERSAL_ALREADY_REQUESTED });
         });
 
         it("alguien ajeno al gasto no puede pedirla", async () => {
             gastosRepository.getByIdsWithOwner.mockResolvedValue([{ id: 20, owned: false }]);
 
-            await expect(service.solicitarReversion(50, AJENO)).rejects.toMatchObject({ code: "NO_AUTORIZADO" });
+            await expect(service.solicitarReversion(50, AJENO)).rejects.toMatchObject({ code: ErrorCode.NOT_AUTHORIZED });
         });
 
         describe("con una solicitud pendiente", () => {
@@ -400,7 +401,7 @@ describe("PagosCompartidosService", () => {
             });
 
             it("quien la pidió no puede responderla, pero sí cancelarla", async () => {
-                await expect(service.aceptarReversion(50, EMISOR)).rejects.toMatchObject({ code: "NO_AUTORIZADO" });
+                await expect(service.aceptarReversion(50, EMISOR)).rejects.toMatchObject({ code: ErrorCode.NOT_AUTHORIZED });
 
                 await service.cancelarReversion(50, EMISOR);
 
@@ -418,7 +419,7 @@ describe("PagosCompartidosService", () => {
                         { id: 50, purchase_id: 20, movement_type: "PAYMENT", paired_movement_id: 60, reversal_requested_by_user_id: null },
                     ]);
 
-                await expect(service.aceptarReversion(50, RECEPTOR)).rejects.toMatchObject({ code: "REVERSION_NOT_FOUND" });
+                await expect(service.aceptarReversion(50, RECEPTOR)).rejects.toMatchObject({ code: ErrorCode.REVERSAL_NOT_FOUND });
 
                 expect(movementsRepository.revertRequestedPayments).not.toHaveBeenCalled();
             });
@@ -426,14 +427,14 @@ describe("PagosCompartidosService", () => {
             it("no deja historial si la solicitud ya estaba cerrada al escribir", async () => {
                 movementsRepository.clearReversalRequest.mockResolvedValue([]);
 
-                await expect(service.rechazarReversion(50, RECEPTOR)).rejects.toMatchObject({ code: "REVERSION_NOT_FOUND" });
+                await expect(service.rechazarReversion(50, RECEPTOR)).rejects.toMatchObject({ code: ErrorCode.REVERSAL_NOT_FOUND });
 
                 expect(movementsRepository.logPaymentEvent).not.toHaveBeenCalled();
                 expect(triggerCompartidos).not.toHaveBeenCalled();
             });
 
             it("la otra persona no puede cancelarla", async () => {
-                await expect(service.cancelarReversion(50, RECEPTOR)).rejects.toMatchObject({ code: "NO_AUTORIZADO" });
+                await expect(service.cancelarReversion(50, RECEPTOR)).rejects.toMatchObject({ code: ErrorCode.NOT_AUTHORIZED });
             });
         });
     });

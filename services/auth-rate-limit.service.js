@@ -30,7 +30,7 @@ export class AuthRateLimitService {
         const exceeded = results.filter((result) => result.attempts > result.limit);
         if (!exceeded.length) return;
 
-        throw customError(ErrorCode.DEMASIADOS_INTENTOS, {
+        throw customError(ErrorCode.TOO_MANY_ATTEMPTS, {
             details: {
                 retry_after_seconds: Math.max(...exceeded.map((result) => result.retry_after_seconds)),
             },

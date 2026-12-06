@@ -11,7 +11,7 @@ export function isInvalidFirebaseTokenError(err) {
 
 export async function verifyFirebaseIdToken(idToken, auth = null) {
     if (!auth && !FIREBASE_PROJECT_ID) {
-        throw customError(ErrorCode.GOOGLE_NO_CONFIGURADO);
+        throw customError(ErrorCode.GOOGLE_NOT_CONFIGURED);
     }
 
     try {
@@ -26,7 +26,7 @@ export async function verifyFirebaseIdToken(idToken, auth = null) {
         };
     } catch (err) {
         if (isInvalidFirebaseTokenError(err)) {
-            throw customError(ErrorCode.GOOGLE_TOKEN_INVALIDO);
+            throw customError(ErrorCode.INVALID_GOOGLE_TOKEN);
         }
         throw err;
     }

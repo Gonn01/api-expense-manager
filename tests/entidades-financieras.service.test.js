@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { ErrorCode } from "../utils/errors.js";
 
 vi.mock("../db.js", () => ({ withTransaction: (fn) => fn(), bestEffort: (fn) => fn() }));
 vi.mock("../utils/pusher.js", () => ({ triggerCompartidos: vi.fn() }));
@@ -197,7 +198,7 @@ describe("EntidadesFinancierasService: eliminar y restaurar en cascada", () => {
     it("rechaza una entidad que no existe sin borrar nada", async () => {
         entidadesFinancierasRepository.getByIds.mockResolvedValue([]);
 
-        await expect(service.eliminar(ENTIDAD, USER)).rejects.toMatchObject({ code: "ENTIDAD_NOT_FOUND" });
+        await expect(service.eliminar(ENTIDAD, USER)).rejects.toMatchObject({ code: ErrorCode.ENTITY_NOT_FOUND });
         expect(gastosRepository.deleteByEntidades).not.toHaveBeenCalled();
         expect(entidadesFinancierasRepository.deleteMany).not.toHaveBeenCalled();
     });
@@ -272,10 +273,10 @@ describe("EntidadesFinancierasService: eliminar y restaurar en cascada", () => {
         ]);
     });
 
-    it("restaurar una entidad inexistente o que no está eliminada responde ENTIDAD_NOT_FOUND", async () => {
+    it("restaurar una entidad inexistente o que no está eliminada responde ENTITY_NOT_FOUND", async () => {
         entidadesFinancierasRepository.restaurar.mockResolvedValue([]);
 
-        await expect(service.restaurar(ENTIDAD, USER)).rejects.toMatchObject({ code: "ENTIDAD_NOT_FOUND" });
+        await expect(service.restaurar(ENTIDAD, USER)).rejects.toMatchObject({ code: ErrorCode.ENTITY_NOT_FOUND });
         expect(gastosRepository.restoreByEntidad).not.toHaveBeenCalled();
     });
 });
@@ -333,7 +334,7 @@ describe("EntidadesFinancierasService: crear con vínculo", () => {
         entidadesFinancierasRepository.findByLinkedUser.mockResolvedValue([{ id: 70, name: "Cuenta Beto" }]);
 
         await expect(service.crear("Banco", USER, BETO.email)).rejects.toMatchObject({
-            code: "ENTIDAD_YA_VINCULADA",
+            code: ErrorCode.ENTITY_ALREADY_LINKED,
             message: 'Ya tenés la entidad "Cuenta Beto" vinculada a ese usuario',
             details: { entity_name: "Cuenta Beto" },
         });
@@ -345,7 +346,7 @@ describe("EntidadesFinancierasService: crear con vínculo", () => {
         authRepository.findUserByEmail.mockResolvedValue([]);
 
         await expect(service.crear("Banco", USER, "nadie@test.com")).rejects.toMatchObject({
-            code: "USUARIO_EMAIL_NOT_FOUND",
+            code: ErrorCode.USER_EMAIL_NOT_FOUND,
         });
         expect(entidadesFinancierasRepository.create).not.toHaveBeenCalled();
     });
@@ -354,7 +355,7 @@ describe("EntidadesFinancierasService: crear con vínculo", () => {
         authRepository.findUserByEmail.mockResolvedValue([{ id: USER, name: "Ana", email: "ana@test.com" }]);
 
         await expect(service.crear("Banco", USER, "ana@test.com")).rejects.toMatchObject({
-            code: "VINCULAR_CUENTA_PROPIA",
+            code: ErrorCode.CANNOT_LINK_OWN_ACCOUNT,
         });
         expect(entidadesFinancierasRepository.create).not.toHaveBeenCalled();
     });
@@ -379,7 +380,7 @@ describe("EntidadesFinancierasService: crear con vínculo", () => {
         entidadesFinancierasRepository.findByName.mockResolvedValue([{ id: 3 }]);
 
         await expect(service.crear("Banco", USER, BETO.email)).rejects.toMatchObject({
-            code: "ENTIDAD_YA_EXISTE",
+            code: ErrorCode.ENTITY_ALREADY_EXISTS,
         });
         expect(authRepository.findUserByEmail).not.toHaveBeenCalled();
     });

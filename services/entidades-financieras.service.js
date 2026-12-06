@@ -104,7 +104,7 @@ export class EntidadesFinancierasService {
   async restaurar(id, userId) {
     return this.tx(async () => {
       const rows = await this.entidadesFinancierasRepository.restaurar(id, userId);
-      if (!rows.length) throw customError(ErrorCode.ENTIDAD_NOT_FOUND);
+      if (!rows.length) throw customError(ErrorCode.ENTITY_NOT_FOUND);
 
       const restored = await this.gastosRepository.restoreByEntidad(id);
       const restoredIds = restored.map((g) => g.id);
@@ -127,7 +127,7 @@ export class EntidadesFinancierasService {
   async obtenerPorId(id, userId) {
     const entidad = await this.entidadesFinancierasRepository.getById(id, userId);
 
-    if (!entidad.length) throw customError(ErrorCode.ENTIDAD_NOT_FOUND);
+    if (!entidad.length) throw customError(ErrorCode.ENTITY_NOT_FOUND);
 
     const entity = entidad[0];
     const [gastosPendientes, counts] = await Promise.all([
@@ -163,7 +163,7 @@ export class EntidadesFinancierasService {
       this.gastosRepository.getEntityExpensesPage(id, { estado, filters, after, limit: size + 1 }),
       firstPage ? this.gastosRepository.countEntityExpenses(id, filters) : null,
     ]);
-    if (!entidad.length) throw customError(ErrorCode.ENTIDAD_NOT_FOUND);
+    if (!entidad.length) throw customError(ErrorCode.ENTITY_NOT_FOUND);
 
     const { items, next } = takePage(rows, size);
     return { items, next_after: next, ...(firstPage && { counts: toStateCounts(counts) }) };
@@ -180,7 +180,7 @@ export class EntidadesFinancierasService {
         this.gastosRepository.getEntityExpensesPage(id, { estado, filters, after: null, limit: size + 1 }),
       ),
     ]);
-    if (!entidad.length) throw customError(ErrorCode.ENTIDAD_NOT_FOUND);
+    if (!entidad.length) throw customError(ErrorCode.ENTITY_NOT_FOUND);
 
     const porEstado = Object.fromEntries(
       estados.map((estado, index) => {
@@ -197,7 +197,7 @@ export class EntidadesFinancierasService {
       this.entidadesFinancierasRepository.getById(id, userId),
       this.movementsRepository.getMovementsByEntidadPage(id, { before, from, to, limit: size + 1 }),
     ]);
-    if (!entidad.length) throw customError(ErrorCode.ENTIDAD_NOT_FOUND);
+    if (!entidad.length) throw customError(ErrorCode.ENTITY_NOT_FOUND);
 
     const { items, next } = takePage(rows, size);
     return { items, next_before: next };
@@ -206,7 +206,7 @@ export class EntidadesFinancierasService {
   async crear(name, userId, email = null) {
     return this.tx(async () => {
       const existing = await this.entidadesFinancierasRepository.findByName(userId, name);
-      if (existing.length) throw customError(ErrorCode.ENTIDAD_YA_EXISTE);
+      if (existing.length) throw customError(ErrorCode.ENTITY_ALREADY_EXISTS);
 
       let linkedUser = null;
       if (email) {
@@ -226,10 +226,10 @@ export class EntidadesFinancierasService {
 
   async actualizar(id, name, userId) {
     const currentRows = await this.entidadesFinancierasRepository.getById(id, userId);
-    if (currentRows.length === 0) throw customError(ErrorCode.ENTIDAD_NOT_FOUND);
+    if (currentRows.length === 0) throw customError(ErrorCode.ENTITY_NOT_FOUND);
 
     const existing = await this.entidadesFinancierasRepository.findByName(userId, name, id);
-    if (existing.length) throw customError(ErrorCode.ENTIDAD_YA_EXISTE);
+    if (existing.length) throw customError(ErrorCode.ENTITY_ALREADY_EXISTS);
 
     const oldName = currentRows[0].name;
     const [row] = await this.entidadesFinancierasRepository.update(id, name, userId);
@@ -243,7 +243,7 @@ export class EntidadesFinancierasService {
 
   async actualizarAliasMercadoPago(id, alias, userId) {
     const [actual] = await this.entidadesFinancierasRepository.getById(id, userId);
-    if (!actual) throw customError(ErrorCode.ENTIDAD_NOT_FOUND);
+    if (!actual) throw customError(ErrorCode.ENTITY_NOT_FOUND);
 
     const anterior = actual.mercado_pago_alias ?? null;
     if (anterior === alias) return actual;
@@ -260,7 +260,7 @@ export class EntidadesFinancierasService {
 
   async marcarFavorito(id, userId, favorite) {
     const currentRows = await this.entidadesFinancierasRepository.getById(id, userId);
-    if (currentRows.length === 0) throw customError(ErrorCode.ENTIDAD_NOT_FOUND);
+    if (currentRows.length === 0) throw customError(ErrorCode.ENTITY_NOT_FOUND);
 
     const [row] = await this.entidadesFinancierasRepository.setFavorite(id, userId, Boolean(favorite));
     return row;
@@ -268,7 +268,7 @@ export class EntidadesFinancierasService {
 
   async eliminar(id, userId, { avisar = true } = {}) {
     const [eliminada] = await this.eliminarVarias([id], userId, { avisar });
-    if (!eliminada) throw customError(ErrorCode.ENTIDAD_NOT_FOUND);
+    if (!eliminada) throw customError(ErrorCode.ENTITY_NOT_FOUND);
     return eliminada;
   }
 
@@ -336,7 +336,7 @@ export class EntidadesFinancierasService {
   async #vincular(entityId, userId, email) {
     await this.entidadesFinancierasRepository.lockLinksOf(userId);
     const entidad = await this.entidadesFinancierasRepository.getById(entityId, userId);
-    if (!entidad.length) throw customError(ErrorCode.ENTIDAD_NOT_FOUND);
+    if (!entidad.length) throw customError(ErrorCode.ENTITY_NOT_FOUND);
 
     const linkedUser = await this.#usuarioVinculable(userId, email);
     return this.#aplicarVinculo(entidad[0], userId, linkedUser);
@@ -344,14 +344,14 @@ export class EntidadesFinancierasService {
 
   async #usuarioVinculable(userId, email) {
     const users = await this.authRepository.findUserByEmail(email);
-    if (!users.length) throw customError(ErrorCode.USUARIO_EMAIL_NOT_FOUND);
+    if (!users.length) throw customError(ErrorCode.USER_EMAIL_NOT_FOUND);
 
     const linkedUser = users[0];
-    if (Number(linkedUser.id) === Number(userId)) throw customError(ErrorCode.VINCULAR_CUENTA_PROPIA);
+    if (Number(linkedUser.id) === Number(userId)) throw customError(ErrorCode.CANNOT_LINK_OWN_ACCOUNT);
 
     const existing = await this.entidadesFinancierasRepository.findByLinkedUser(userId, linkedUser.id);
     if (existing.length) {
-      throw customError(ErrorCode.ENTIDAD_YA_VINCULADA, {
+      throw customError(ErrorCode.ENTITY_ALREADY_LINKED, {
         message: `Ya tenés la entidad "${existing[0].name}" vinculada a ese usuario`,
         details: { entity_name: existing[0].name },
       });
@@ -378,7 +378,7 @@ export class EntidadesFinancierasService {
 
   async desvincularUsuario(entityId, userId) {
     const entidad = await this.entidadesFinancierasRepository.getById(entityId, userId);
-    if (!entidad.length) throw customError(ErrorCode.ENTIDAD_NOT_FOUND);
+    if (!entidad.length) throw customError(ErrorCode.ENTITY_NOT_FOUND);
 
     const prev = entidad[0];
     const updated = await this.entidadesFinancierasRepository.desvincularUsuario(entityId, userId);

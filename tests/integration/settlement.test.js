@@ -10,6 +10,7 @@ import {
     startApi,
     stopApi,
 } from "./support/harness.js";
+import { ErrorCode } from "../../utils/errors.js";
 
 let ana;
 let beto;
@@ -89,7 +90,7 @@ describe("sesión de pago", () => {
 
         const response = await ana.post("/settlement/session/finish");
 
-        expect(response).toMatchObject({ status: 409, code: "SETTLEMENT_EMPTY" });
+        expect(response).toMatchObject({ status: 409, code: ErrorCode.SETTLEMENT_EMPTY });
         expect((await ana.get("/settlement/session")).data.session).toBeTruthy();
     });
 
@@ -203,7 +204,7 @@ describe("sesión de pago", () => {
                     expect(sessions.FINISHED).toBe(1);
                     expect(await countMovements(gasto, "PAYMENT")).toBe(1);
                 } else {
-                    expect(finished.code).toBe("NO_OPEN_SESSION");
+                    expect(finished.code).toBe(ErrorCode.NO_OPEN_SESSION);
                     expect(discarded.data.discarded).toBe(true);
                     expect(snapshots.total).toBe(0);
                     expect(await countMovements(gasto, "PAYMENT")).toBe(0);
@@ -318,7 +319,7 @@ describe("sesión de pago", () => {
 
         const response = await ana.post("/gastos/settle-lote", { purchase_ids: [gasto] });
 
-        expect(response).toMatchObject({ status: 409, code: "SETTLEMENT_REQUIRED" });
+        expect(response).toMatchObject({ status: 409, code: ErrorCode.SETTLEMENT_REQUIRED });
         expect(await countMovements(gasto, "PAYMENT")).toBe(0);
     });
 });

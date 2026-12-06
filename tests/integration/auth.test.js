@@ -8,6 +8,7 @@ import { AuthRateLimitService } from "../../services/auth-rate-limit.service.js"
 import { AuthService } from "../../services/auth.service.js";
 import { UserService } from "../../services/user.service.js";
 import { requestWithToken, resetDatabase, startApi, stopApi } from "./support/harness.js";
+import { ErrorCode } from "../../utils/errors.js";
 
 const identity = {
     firebaseId: "google-uid",
@@ -39,7 +40,7 @@ describe("una sola cuenta por email", () => {
         await auth.register("Gonza", "gonza@test.com", "secreta1");
 
         await expect(auth.firebaseLogin("id-token")).rejects.toMatchObject({
-            code: "VINCULACION_REQUIERE_CONTRASENA",
+            code: ErrorCode.LINK_REQUIRES_PASSWORD,
         });
         const google = await auth.firebaseLogin("id-token", { password: "secreta1" });
         const again = await auth.firebaseLogin("id-token");
@@ -57,10 +58,10 @@ describe("una sola cuenta por email", () => {
         const google = await auth.firebaseLogin("id-token");
 
         await expect(auth.register("Otro", "gonza@test.com", "intruso1")).rejects.toMatchObject({
-            code: "EMAIL_REGISTRADO_CON_GOOGLE",
+            code: ErrorCode.EMAIL_REGISTERED_WITH_GOOGLE,
         });
         await expect(auth.login("gonza@test.com", "intruso1")).rejects.toMatchObject({
-            code: "CREDENCIALES_INVALIDAS",
+            code: ErrorCode.INVALID_CREDENTIALS,
         });
 
         await users.updatePassword(google.user.id, undefined, "secreta1");
@@ -77,7 +78,7 @@ describe("una sola cuenta por email", () => {
         await auth.firebaseLogin("id-token", { discardPassword: true });
 
         await expect(auth.login("gonza@test.com", "intruso1")).rejects.toMatchObject({
-            code: "CREDENCIALES_INVALIDAS",
+            code: ErrorCode.INVALID_CREDENTIALS,
         });
         const [account] = await accounts();
         expect(account.has_password).toBe(false);
@@ -128,9 +129,9 @@ describe("protección de la autenticación", () => {
         const codes = [];
         for (let i = 0; i < 5; i += 1) codes.push(await failLogin());
 
-        expect(codes).toEqual(Array(5).fill("CREDENCIALES_INVALIDAS"));
+        expect(codes).toEqual(Array(5).fill(ErrorCode.INVALID_CREDENTIALS));
         await expect(auth.login("gonza@test.com", "secreta1", CLIENT)).rejects.toMatchObject({
-            code: "DEMASIADOS_INTENTOS",
+            code: ErrorCode.TOO_MANY_ATTEMPTS,
             status: 429,
             details: { retry_after_seconds: expect.any(Number) },
         });
@@ -139,8 +140,8 @@ describe("protección de la autenticación", () => {
     it("intentos simultáneos no superan el límite", async () => {
         const codes = await Promise.all(Array.from({ length: 12 }, () => failLogin()));
 
-        expect(codes.filter((code) => code === "CREDENCIALES_INVALIDAS")).toHaveLength(5);
-        expect(codes.filter((code) => code === "DEMASIADOS_INTENTOS")).toHaveLength(7);
+        expect(codes.filter((code) => code === ErrorCode.INVALID_CREDENTIALS)).toHaveLength(5);
+        expect(codes.filter((code) => code === ErrorCode.TOO_MANY_ATTEMPTS)).toHaveLength(7);
     });
 
     it("el bloqueo de una IP no afecta a la misma cuenta desde otra", async () => {

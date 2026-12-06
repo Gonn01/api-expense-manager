@@ -121,14 +121,14 @@ export class CompartidosService {
 
     async #copiaPendienteBloqueada(gastoId, userId) {
         const [inicial] = await this.gastosRepository.getById(gastoId);
-        if (!inicial) throw customError(ErrorCode.GASTO_NOT_FOUND);
-        if (String(inicial.receiver_user_id) !== String(userId)) throw customError(ErrorCode.NO_AUTORIZADO);
+        if (!inicial) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
+        if (String(inicial.receiver_user_id) !== String(userId)) throw customError(ErrorCode.NOT_AUTHORIZED);
 
         await this.gastosRepository.lockPurchases([gastoId, inicial.shared_from_id]);
 
         const [gasto] = await this.gastosRepository.getById(gastoId);
-        if (!gasto) throw customError(ErrorCode.GASTO_NOT_FOUND);
-        if (gasto.status !== ExpenseStatus.PENDING_APPROVAL) throw customError(ErrorCode.GASTO_NO_PENDIENTE_APROBACION);
+        if (!gasto) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
+        if (gasto.status !== ExpenseStatus.PENDING_APPROVAL) throw customError(ErrorCode.EXPENSE_NOT_PENDING_APPROVAL);
         return gasto;
     }
 
@@ -147,10 +147,10 @@ export class CompartidosService {
                 if (sender) await this.#vincularYRegistrar(entityId, userId, sender.user_id);
             }
 
-            if (!entityId) throw customError(ErrorCode.ENTIDAD_O_NOMBRE_REQUERIDO);
+            if (!entityId) throw customError(ErrorCode.ENTITY_OR_NAME_REQUIRED);
 
             const entidad = await this.entidadesFinancierasRepository.getById(entityId, userId);
-            if (!entidad.length) throw customError(ErrorCode.ENTIDAD_NOT_FOUND_O_AJENA);
+            if (!entidad.length) throw customError(ErrorCode.ENTITY_NOT_FOUND_OR_NOT_OWNED);
 
             if (sender && !entidad[0].linked_user_id) {
                 await this.#vincularAlEmisor(entityId, userId, sender.user_id);
@@ -161,7 +161,7 @@ export class CompartidosService {
                 this.gastosRepository.getCopyNotificationData(gastoId),
             ]);
 
-            if (!updated) throw customError(ErrorCode.GASTO_NO_PENDIENTE_APROBACION);
+            if (!updated) throw customError(ErrorCode.EXPENSE_NOT_PENDING_APPROVAL);
 
             const notif = notifRows[0];
 
@@ -210,7 +210,7 @@ export class CompartidosService {
                 gastoId,
                 ExpenseStatus.REJECTED,
             );
-            if (!updated) throw customError(ErrorCode.GASTO_NO_PENDIENTE_APROBACION);
+            if (!updated) throw customError(ErrorCode.EXPENSE_NOT_PENDING_APPROVAL);
 
             await Promise.all([
                 this.gastosRepository.updateStatus(gasto.shared_from_id, ExpenseStatus.REJECTED),
@@ -229,30 +229,30 @@ export class CompartidosService {
     }
 
     async #rechazadoDelEmisor(gastoId, userId) {
-        if (!/^\d+$/.test(String(gastoId))) throw customError(ErrorCode.GASTO_NOT_FOUND);
+        if (!/^\d+$/.test(String(gastoId))) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
 
         const [originalRows, copyRows] = await Promise.all([
             this.gastosRepository.getById(gastoId),
             this.gastosRepository.getSharedCopyByOriginalId(gastoId),
         ]);
-        if (!originalRows.length) throw customError(ErrorCode.GASTO_NOT_FOUND);
+        if (!originalRows.length) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
 
         const [entidad] = await this.entidadesFinancierasRepository.getById(
             originalRows[0].financial_entity_id,
             userId,
         );
-        if (!entidad) throw customError(ErrorCode.NO_AUTORIZADO);
-        if (!copyRows.length) throw customError(ErrorCode.GASTO_COMPARTIDO_NO_ASOCIADO);
+        if (!entidad) throw customError(ErrorCode.NOT_AUTHORIZED);
+        if (!copyRows.length) throw customError(ErrorCode.NO_LINKED_SHARED_EXPENSE);
 
         await this.gastosRepository.lockPurchases([gastoId, copyRows[0].id]);
         const [[original], [copy]] = await Promise.all([
             this.gastosRepository.getById(gastoId),
             this.gastosRepository.getSharedCopyByOriginalId(gastoId),
         ]);
-        if (!original) throw customError(ErrorCode.GASTO_NOT_FOUND);
-        if (!copy) throw customError(ErrorCode.GASTO_COMPARTIDO_NO_ASOCIADO);
+        if (!original) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
+        if (!copy) throw customError(ErrorCode.NO_LINKED_SHARED_EXPENSE);
         if (copy.status !== ExpenseStatus.REJECTED || original.status !== ExpenseStatus.REJECTED) {
-            throw customError(ErrorCode.GASTO_COMPARTIDO_NO_RECHAZADO);
+            throw customError(ErrorCode.SHARED_EXPENSE_NOT_REJECTED);
         }
 
         return { original, copy, entidad };
@@ -263,7 +263,7 @@ export class CompartidosService {
             const { copy, entidad } = await this.#rechazadoDelEmisor(gastoId, userId);
 
             if (String(entidad.linked_user_id) !== String(copy.receiver_user_id)) {
-                throw customError(ErrorCode.GASTO_COMPARTIDO_DESVINCULADO);
+                throw customError(ErrorCode.SHARED_EXPENSE_UNLINKED);
             }
 
             const [[updated]] = await Promise.all([

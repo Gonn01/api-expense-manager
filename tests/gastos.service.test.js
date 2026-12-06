@@ -5,6 +5,7 @@ vi.mock("../utils/pusher.js", () => ({ triggerCompartidos: vi.fn() }));
 import { GastosService } from "../services/gastos.service.js";
 import { PausaGastosService } from "../services/pausa-gastos.service.js";
 import { triggerCompartidos } from "../utils/pusher.js";
+import { ErrorCode } from "../utils/errors.js";
 
 const OWNER = 1;
 const INTRUSO = 2;
@@ -146,8 +147,8 @@ describe("GastosService", () => {
         };
 
         for (const [nombre, operar] of Object.entries(operaciones)) {
-            it(`${nombre} rechaza con NO_AUTORIZADO un gasto ajeno y no modifica nada`, async () => {
-                await expect(operar(INTRUSO)).rejects.toMatchObject({ code: "NO_AUTORIZADO", status: 403 });
+            it(`${nombre} rechaza con NOT_AUTHORIZED un gasto ajeno y no modifica nada`, async () => {
+                await expect(operar(INTRUSO)).rejects.toMatchObject({ code: ErrorCode.NOT_AUTHORIZED, status: 403 });
 
                 expect(gastosRepository.update).not.toHaveBeenCalled();
                 expect(gastosRepository.delete).not.toHaveBeenCalled();
@@ -168,28 +169,28 @@ describe("GastosService", () => {
             });
 
             it(`${nombre} rechaza si no llega el usuario`, async () => {
-                await expect(operar(undefined)).rejects.toMatchObject({ code: "NO_AUTORIZADO" });
+                await expect(operar(undefined)).rejects.toMatchObject({ code: ErrorCode.NOT_AUTHORIZED });
             });
         }
 
-        it("responde GASTO_NOT_FOUND si el gasto no existe", async () => {
+        it("responde EXPENSE_NOT_FOUND si el gasto no existe", async () => {
             gastosRepository.getById.mockResolvedValue([]);
 
-            await expect(service.getById(99, OWNER)).rejects.toMatchObject({ code: "GASTO_NOT_FOUND" });
+            await expect(service.getById(99, OWNER)).rejects.toMatchObject({ code: ErrorCode.EXPENSE_NOT_FOUND });
         });
 
         it("el receptor puede ver la copia compartida que todavía no tiene entidad", async () => {
             gasto = makeGasto({ financial_entity_id: null, receiver_user_id: INTRUSO });
 
             await expect(service.getById(10, INTRUSO)).resolves.toMatchObject({ id: 10 });
-            await expect(service.getById(10, OWNER)).rejects.toMatchObject({ code: "NO_AUTORIZADO" });
+            await expect(service.getById(10, OWNER)).rejects.toMatchObject({ code: ErrorCode.NOT_AUTHORIZED });
         });
 
         it("el receptor no puede modificar la copia compartida sin entidad", async () => {
             gasto = makeGasto({ financial_entity_id: null, receiver_user_id: INTRUSO });
 
-            await expect(service.delete(10, INTRUSO)).rejects.toMatchObject({ code: "NO_AUTORIZADO" });
-            await expect(service.settleQuota(10, INTRUSO)).rejects.toMatchObject({ code: "NO_AUTORIZADO" });
+            await expect(service.delete(10, INTRUSO)).rejects.toMatchObject({ code: ErrorCode.NOT_AUTHORIZED });
+            await expect(service.settleQuota(10, INTRUSO)).rejects.toMatchObject({ code: ErrorCode.NOT_AUTHORIZED });
         });
 
         it("el pago en lote deja afuera los gastos ajenos sin marcarlos", async () => {
@@ -236,18 +237,18 @@ describe("GastosService", () => {
         });
 
         it("rechaza si alguno de los gastos es ajeno o no existe", async () => {
-            await expect(service.assertOwnedAll([10, 99], OWNER)).rejects.toMatchObject({ code: "NO_AUTORIZADO" });
-            await expect(service.assertOwnedAll([10], INTRUSO)).rejects.toMatchObject({ code: "NO_AUTORIZADO" });
+            await expect(service.assertOwnedAll([10, 99], OWNER)).rejects.toMatchObject({ code: ErrorCode.NOT_AUTHORIZED });
+            await expect(service.assertOwnedAll([10], INTRUSO)).rejects.toMatchObject({ code: ErrorCode.NOT_AUTHORIZED });
         });
 
         it("rechaza ids que no son enteros sin consultar la base", async () => {
-            await expect(service.assertOwnedAll([NaN], OWNER)).rejects.toMatchObject({ code: "NO_AUTORIZADO" });
-            await expect(service.assertOwnedAll(["10 OR 1=1"], OWNER)).rejects.toMatchObject({ code: "NO_AUTORIZADO" });
+            await expect(service.assertOwnedAll([NaN], OWNER)).rejects.toMatchObject({ code: ErrorCode.NOT_AUTHORIZED });
+            await expect(service.assertOwnedAll(["10 OR 1=1"], OWNER)).rejects.toMatchObject({ code: ErrorCode.NOT_AUTHORIZED });
             expect(gastosRepository.getOwnedIds).not.toHaveBeenCalled();
         });
 
         it("rechaza si no llega el usuario", async () => {
-            await expect(service.assertOwnedAll([10], undefined)).rejects.toMatchObject({ code: "NO_AUTORIZADO" });
+            await expect(service.assertOwnedAll([10], undefined)).rejects.toMatchObject({ code: ErrorCode.NOT_AUTHORIZED });
         });
     });
 
@@ -258,7 +259,7 @@ describe("GastosService", () => {
 
         it("no admite un pago directo", async () => {
             await expect(service.settleQuota(10, OWNER, { direct: true })).rejects.toMatchObject({
-                code: "GASTO_NO_ACTIVO",
+                code: ErrorCode.EXPENSE_NOT_ACTIVE,
                 status: 409,
             });
             expect(movementsRepository.createGastoLog).not.toHaveBeenCalled();
@@ -267,7 +268,7 @@ describe("GastosService", () => {
         it("no se marca en la sesión abierta", async () => {
             settlementRepository.getOpenSession.mockResolvedValue({ id: 5 });
 
-            await expect(service.settleQuota(10, OWNER)).rejects.toMatchObject({ code: "GASTO_NO_ACTIVO" });
+            await expect(service.settleQuota(10, OWNER)).rejects.toMatchObject({ code: ErrorCode.EXPENSE_NOT_ACTIVE });
             expect(settlementRepository.upsertItem).not.toHaveBeenCalled();
         });
 
@@ -291,12 +292,12 @@ describe("GastosService", () => {
         it("informa el error al intentar marcarlo", async () => {
             const errores = await service.errorDeMarcado([10], OWNER);
 
-            expect(errores.get(10)).toBe("GASTO_NO_ACTIVO");
+            expect(errores.get(10)).toBe(ErrorCode.EXPENSE_NOT_ACTIVE);
         });
 
         it("bloquea cambiar el monto", async () => {
             await expect(service.update(10, OWNER, { amount: 500 })).rejects.toMatchObject({
-                code: "GASTO_CAMPO_NO_EDITABLE",
+                code: ErrorCode.EXPENSE_FIELD_NOT_EDITABLE,
                 details: { field: "amount" },
             });
             expect(gastosRepository.update).not.toHaveBeenCalled();
@@ -314,7 +315,7 @@ describe("GastosService", () => {
 
         it("explica que el nombre no se puede cambiar hasta que el gasto esté aceptado", async () => {
             await expect(service.update(10, OWNER, { name: "Otro nombre" })).rejects.toMatchObject({
-                code: "GASTO_CAMPO_NO_EDITABLE",
+                code: ErrorCode.EXPENSE_FIELD_NOT_EDITABLE,
                 message: expect.stringMatching(/todavía no está aceptado/),
                 details: { field: "name" },
             });
@@ -370,7 +371,7 @@ describe("GastosService", () => {
 
         it("bloquea cambiar el monto", async () => {
             await expect(service.update(10, OWNER, { amount: 500 })).rejects.toMatchObject({
-                code: "GASTO_CAMPO_NO_EDITABLE",
+                code: ErrorCode.EXPENSE_FIELD_NOT_EDITABLE,
                 details: { field: "amount" },
             });
             expect(gastosRepository.update).not.toHaveBeenCalled();
@@ -386,11 +387,11 @@ describe("GastosService", () => {
             );
         });
 
-        it("pago directo: rechaza con GASTO_YA_SALDADO si todas las cuotas están pagas", async () => {
+        it("pago directo: rechaza con EXPENSE_ALREADY_PAID si todas las cuotas están pagas", async () => {
             gasto = makeGasto({ payed_quotas: 3 });
 
             await expect(service.settleQuota(10, OWNER, { direct: true })).rejects.toMatchObject({
-                code: "GASTO_YA_SALDADO",
+                code: ErrorCode.EXPENSE_ALREADY_PAID,
                 status: 409,
             });
             expect(movementsRepository.createGastoLog).not.toHaveBeenCalled();
@@ -399,7 +400,7 @@ describe("GastosService", () => {
         it("sin sesión abierta: rechaza un gasto saldado", async () => {
             gasto = makeGasto({ payed_quotas: 3 });
 
-            await expect(service.settleQuota(10, OWNER)).rejects.toMatchObject({ code: "GASTO_YA_SALDADO" });
+            await expect(service.settleQuota(10, OWNER)).rejects.toMatchObject({ code: ErrorCode.EXPENSE_ALREADY_PAID });
             expect(movementsRepository.createGastoLog).not.toHaveBeenCalled();
         });
 
@@ -407,7 +408,7 @@ describe("GastosService", () => {
             gasto = makeGasto({ payed_quotas: 3 });
             settlementRepository.getOpenSession.mockResolvedValue({ id: 5 });
 
-            await expect(service.settleQuota(10, OWNER)).rejects.toMatchObject({ code: "GASTO_YA_SALDADO" });
+            await expect(service.settleQuota(10, OWNER)).rejects.toMatchObject({ code: ErrorCode.EXPENSE_ALREADY_PAID });
             expect(settlementRepository.upsertItem).not.toHaveBeenCalled();
         });
 
@@ -420,11 +421,11 @@ describe("GastosService", () => {
             expect(movementsRepository.createGastoLog).not.toHaveBeenCalled();
         });
 
-        it("con sesión abierta, marcar un gasto postergado responde GASTO_POSTERGADO sin quitarle la postergación", async () => {
+        it("con sesión abierta, marcar un gasto postergado responde EXPENSE_POSTPONED sin quitarle la postergación", async () => {
             gasto = makeGasto({ is_postponed: true });
             settlementRepository.getOpenSession.mockResolvedValue({ id: 5 });
 
-            await expect(service.settleQuota(10, OWNER)).rejects.toMatchObject({ code: "GASTO_POSTERGADO" });
+            await expect(service.settleQuota(10, OWNER)).rejects.toMatchObject({ code: ErrorCode.EXPENSE_POSTPONED });
 
             expect(gastosRepository.setPostponed).not.toHaveBeenCalled();
             expect(movementsRepository.createGastoLog).not.toHaveBeenCalledWith(10, "UNPOSTPONED");
@@ -469,14 +470,14 @@ describe("GastosService", () => {
         it("rechaza un comentario de más de 200 caracteres sin registrar el pago", async () => {
             await expect(
                 service.settleQuota(10, OWNER, { direct: true, comment: "a".repeat(201) }),
-            ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "comment" } });
+            ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR, details: { field: "comment" } });
             expect(movementsRepository.createGastoLog).not.toHaveBeenCalled();
         });
 
         it("rechaza un comentario que no es texto", async () => {
             await expect(
                 service.settleQuota(10, OWNER, { direct: true, comment: 5 }),
-            ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "comment" } });
+            ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR, details: { field: "comment" } });
         });
 
         it("con sesión abierta no marca el gasto si llega un comentario", async () => {
@@ -484,7 +485,7 @@ describe("GastosService", () => {
 
             await expect(
                 service.settleQuota(10, OWNER, { comment: "pagado en efectivo" }),
-            ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "comment" } });
+            ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR, details: { field: "comment" } });
             expect(settlementRepository.upsertItem).not.toHaveBeenCalled();
         });
 
@@ -519,7 +520,7 @@ describe("GastosService", () => {
             gasto = makeGasto({ payed_quotas: 1, pending_quotas: 1 });
 
             await expect(service.settleQuota(10, OWNER, { direct: true, quotas: 2 })).rejects.toMatchObject({
-                code: "VALIDATION_ERROR",
+                code: ErrorCode.VALIDATION_ERROR,
                 details: { field: "quotas" },
             });
             expect(movementsRepository.createGastoLog).not.toHaveBeenCalled();
@@ -527,7 +528,7 @@ describe("GastosService", () => {
 
         it.each([0, -1, 1.5, "abc", 361])("rechaza la cantidad inválida %s", async (quotas) => {
             await expect(service.settleQuota(10, OWNER, { direct: true, quotas })).rejects.toMatchObject({
-                code: "VALIDATION_ERROR",
+                code: ErrorCode.VALIDATION_ERROR,
                 details: { field: "quotas" },
             });
             expect(movementsRepository.createGastoLog).not.toHaveBeenCalled();
@@ -546,7 +547,7 @@ describe("GastosService", () => {
             settlementRepository.getOpenSession.mockResolvedValue({ id: 5 });
 
             await expect(service.settleQuota(10, OWNER, { quotas: 2 })).rejects.toMatchObject({
-                code: "VALIDATION_ERROR",
+                code: ErrorCode.VALIDATION_ERROR,
                 details: { field: "quotas" },
             });
             expect(settlementRepository.upsertItem).not.toHaveBeenCalled();
@@ -785,8 +786,8 @@ describe("GastosService", () => {
             gasto = makeGasto({ payed_quotas: 1, pending_quotas: 2 });
             settlementRepository.getOpenSession.mockResolvedValue({ id: 5 });
 
-            await expect(service.settleQuota(10, OWNER)).rejects.toMatchObject({ code: "GASTO_CUOTAS_CUBIERTAS", status: 409 });
-            await expect(service.settleQuota(10, OWNER, { direct: true })).rejects.toMatchObject({ code: "GASTO_CUOTAS_CUBIERTAS" });
+            await expect(service.settleQuota(10, OWNER)).rejects.toMatchObject({ code: ErrorCode.EXPENSE_QUOTAS_COVERED, status: 409 });
+            await expect(service.settleQuota(10, OWNER, { direct: true })).rejects.toMatchObject({ code: ErrorCode.EXPENSE_QUOTAS_COVERED });
             expect(settlementRepository.upsertItem).not.toHaveBeenCalled();
         });
 
@@ -795,7 +796,7 @@ describe("GastosService", () => {
 
             const errores = await service.errorDeMarcado([10], OWNER);
 
-            expect(errores.get(10)).toBe("GASTO_CUOTAS_CUBIERTAS");
+            expect(errores.get(10)).toBe(ErrorCode.EXPENSE_QUOTAS_COVERED);
         });
     });
 
@@ -811,7 +812,7 @@ describe("GastosService", () => {
         it("rechaza un pago de otro gasto", async () => {
             movementsRepository.getPaymentById.mockResolvedValue([{ id: 500, purchase_id: 99, movement_type: "PAYMENT" }]);
 
-            await expect(service.revertirPago(10, 500, OWNER)).rejects.toMatchObject({ code: "PAGO_NOT_FOUND" });
+            await expect(service.revertirPago(10, 500, OWNER)).rejects.toMatchObject({ code: ErrorCode.PAYMENT_NOT_FOUND });
             expect(movementsRepository.revertPaymentsByIds).not.toHaveBeenCalled();
         });
 
@@ -863,7 +864,7 @@ describe("GastosService", () => {
                     { id: 501, purchase_id: 10, movement_type: "PENDING_PAYMENT", created_by_user_id: INTRUSO },
                 ]);
 
-                await expect(service.revertirPago(10, 501, OWNER)).rejects.toMatchObject({ code: "PAGO_REGISTRADO_POR_OTRO" });
+                await expect(service.revertirPago(10, 501, OWNER)).rejects.toMatchObject({ code: ErrorCode.PAYMENT_REGISTERED_BY_OTHER });
             });
         });
     });
@@ -897,7 +898,7 @@ describe("GastosService", () => {
             gastosRepository.getSharedState.mockResolvedValue([{ was_shared: true, sibling_id: 20 }]);
 
             await expect(service.restaurar(10, OWNER)).rejects.toMatchObject({
-                code: "GASTO_COMPARTIDO_NO_RESTAURABLE",
+                code: ErrorCode.SHARED_EXPENSE_NOT_RESTORABLE,
                 status: 409,
             });
             expect(gastosRepository.restore).not.toHaveBeenCalled();
@@ -962,18 +963,18 @@ describe("GastosService", () => {
 
         it("no pausa un gasto con pagos o reversiones por confirmar", async () => {
             gasto = makeGasto({ pending_quotas: 1 });
-            await expect(service.pausar(10, OWNER)).rejects.toMatchObject({ code: "GASTO_PAGOS_EN_CURSO", status: 409 });
+            await expect(service.pausar(10, OWNER)).rejects.toMatchObject({ code: ErrorCode.EXPENSE_PAYMENTS_IN_PROGRESS, status: 409 });
 
             gasto = makeGasto();
             movementsRepository.getPendingReversalIds.mockResolvedValue([{ id: 500 }]);
-            await expect(service.pausar(10, OWNER)).rejects.toMatchObject({ code: "GASTO_PAGOS_EN_CURSO" });
+            await expect(service.pausar(10, OWNER)).rejects.toMatchObject({ code: ErrorCode.EXPENSE_PAYMENTS_IN_PROGRESS });
             expect(gastosRepository.pause).not.toHaveBeenCalled();
         });
 
         it("no pausa un gasto con todas sus cuotas pagas", async () => {
             gasto = makeGasto({ payed_quotas: 3 });
 
-            await expect(service.pausar(10, OWNER)).rejects.toMatchObject({ code: "GASTO_PAGADO_NO_PAUSABLE" });
+            await expect(service.pausar(10, OWNER)).rejects.toMatchObject({ code: ErrorCode.PAID_EXPENSE_NOT_PAUSABLE });
             expect(gastosRepository.pause).not.toHaveBeenCalled();
         });
 
@@ -989,14 +990,14 @@ describe("GastosService", () => {
         it("no reanuda un gasto que no está pausado", async () => {
             gasto = makeGasto({ deleted: true, is_paused: false });
 
-            await expect(service.reanudar(10, OWNER)).rejects.toMatchObject({ code: "GASTO_NO_PAUSADO" });
+            await expect(service.reanudar(10, OWNER)).rejects.toMatchObject({ code: ErrorCode.EXPENSE_NOT_PAUSED });
             expect(gastosRepository.resume).not.toHaveBeenCalled();
         });
 
         it("no reanuda un gasto pausado ajeno", async () => {
             gasto = makeGasto({ deleted: true, is_paused: true });
 
-            await expect(service.reanudar(10, INTRUSO)).rejects.toMatchObject({ code: "NO_AUTORIZADO" });
+            await expect(service.reanudar(10, INTRUSO)).rejects.toMatchObject({ code: ErrorCode.NOT_AUTHORIZED });
             expect(gastosRepository.resume).not.toHaveBeenCalled();
         });
 
@@ -1005,14 +1006,14 @@ describe("GastosService", () => {
             gastosRepository.getById.mockResolvedValue([]);
             gastosRepository.getByIdIncludingDeleted.mockResolvedValue([pausado]);
 
-            await expect(service.getById(10, OWNER)).rejects.toMatchObject({ code: "GASTO_EN_PAUSA", status: 404 });
-            await expect(service.getById(10, INTRUSO)).rejects.toMatchObject({ code: "GASTO_NOT_FOUND" });
+            await expect(service.getById(10, OWNER)).rejects.toMatchObject({ code: ErrorCode.EXPENSE_PAUSED, status: 404 });
+            await expect(service.getById(10, INTRUSO)).rejects.toMatchObject({ code: ErrorCode.EXPENSE_NOT_FOUND });
         });
 
         it("un gasto pausado no se restaura, se reanuda", async () => {
             gasto = makeGasto({ deleted: true, is_paused: true });
 
-            await expect(service.restaurar(10, OWNER)).rejects.toMatchObject({ code: "GASTO_PAUSADO" });
+            await expect(service.restaurar(10, OWNER)).rejects.toMatchObject({ code: ErrorCode.PAUSED_EXPENSE_NOT_RESTORABLE });
             expect(gastosRepository.restore).not.toHaveBeenCalled();
         });
 
@@ -1102,7 +1103,7 @@ describe("GastosService", () => {
         ])("rechaza si %s", async (_, preparar) => {
             preparar();
 
-            await expect(service.compartir(10, OWNER)).rejects.toMatchObject({ code: "GASTO_NO_COMPARTIBLE", status: 409 });
+            await expect(service.compartir(10, OWNER)).rejects.toMatchObject({ code: ErrorCode.EXPENSE_NOT_SHAREABLE, status: 409 });
             expect(gastosRepository.create).not.toHaveBeenCalled();
         });
 
@@ -1166,7 +1167,7 @@ describe("GastosService", () => {
             [{ number_of_quotas: -1, fixed_expense: true }, "number_of_quotas"],
         ])("rechaza %o con 400 sin guardar nada", async (input, field) => {
             await expect(crearCon(input)).rejects.toMatchObject({
-                code: "VALIDATION_ERROR",
+                code: ErrorCode.VALIDATION_ERROR,
                 status: 400,
                 details: { field },
             });
@@ -1297,17 +1298,17 @@ describe("GastosService", () => {
             service.crearGasto(7, "Netflix", 300, number_of_quotas, "ARS", fixed_expense, null, "EGRESO", OWNER, payed_quotas, [], null, postponed);
 
         it("no deja crear un gasto pagado y postergado", async () => {
-            await expect(crear({ payed_quotas: 1 })).rejects.toMatchObject({ code: "GASTO_PAGADO_NO_POSTERGABLE", status: 409 });
+            await expect(crear({ payed_quotas: 1 })).rejects.toMatchObject({ code: ErrorCode.PAID_EXPENSE_NOT_POSTPONABLE, status: 409 });
             expect(entidadesFinancierasRepository.getById).not.toHaveBeenCalled();
         });
 
         it("no deja crear postergado un gasto en cuotas con todas pagas", async () => {
-            await expect(crear({ number_of_quotas: 6, payed_quotas: 6 })).rejects.toMatchObject({ code: "GASTO_PAGADO_NO_POSTERGABLE" });
+            await expect(crear({ number_of_quotas: 6, payed_quotas: 6 })).rejects.toMatchObject({ code: ErrorCode.PAID_EXPENSE_NOT_POSTPONABLE });
         });
 
         it("no deja crear un gasto con más de 360 cuotas", async () => {
             await expect(crear({ number_of_quotas: 361, postponed: false })).rejects.toMatchObject({
-                code: "VALIDATION_ERROR",
+                code: ErrorCode.VALIDATION_ERROR,
                 status: 400,
                 message: "El máximo es de 360 cuotas.",
                 details: { field: "number_of_quotas" },
@@ -1328,7 +1329,7 @@ describe("GastosService", () => {
         it("no deja postergar un gasto con todas sus cuotas pagas", async () => {
             gasto = makeGasto({ number_of_quotas: 3, payed_quotas: 3 });
 
-            await expect(service.postergarGasto(10, OWNER, true)).rejects.toMatchObject({ code: "GASTO_PAGADO_NO_POSTERGABLE", status: 409 });
+            await expect(service.postergarGasto(10, OWNER, true)).rejects.toMatchObject({ code: ErrorCode.PAID_EXPENSE_NOT_POSTPONABLE, status: 409 });
             expect(gastosRepository.setPostponed).not.toHaveBeenCalled();
             expect(movementsRepository.createGastoLog).not.toHaveBeenCalled();
         });
@@ -1403,7 +1404,7 @@ describe("GastosService", () => {
 
             const errores = await service.errorDeMarcado([10], OWNER);
 
-            expect(errores.get(10)).toBe("GASTO_POSTERGADO");
+            expect(errores.get(10)).toBe(ErrorCode.EXPENSE_POSTPONED);
         });
 
         it("un gasto sin postergar se puede marcar", async () => {
@@ -1416,7 +1417,7 @@ describe("GastosService", () => {
     describe("update", () => {
         const rejectsLocked = async (input, field) => {
             await expect(service.update(10, OWNER, input)).rejects.toMatchObject({
-                code: "GASTO_CAMPO_NO_EDITABLE",
+                code: ErrorCode.EXPENSE_FIELD_NOT_EDITABLE,
                 status: 409,
                 details: { field },
             });
@@ -1463,7 +1464,7 @@ describe("GastosService", () => {
             [{ number_of_quotas: -1 }, "number_of_quotas"],
         ])("rechaza %o con VALIDATION_ERROR sin modificar nada", async (input, field) => {
             await expect(service.update(10, OWNER, input)).rejects.toMatchObject({
-                code: "VALIDATION_ERROR",
+                code: ErrorCode.VALIDATION_ERROR,
                 status: 400,
                 details: { field },
             });
@@ -1505,7 +1506,7 @@ describe("GastosService", () => {
                 gasto = makeGasto({ number_of_quotas: 6, payed_quotas: 3 });
 
                 await expect(service.update(10, OWNER, { number_of_quotas: 2 })).rejects.toMatchObject({
-                    code: "VALIDATION_ERROR",
+                    code: ErrorCode.VALIDATION_ERROR,
                     details: { field: "number_of_quotas" },
                 });
             });
@@ -1602,7 +1603,7 @@ describe("GastosService", () => {
 
         it("rechaza mover el gasto a una entidad ajena", async () => {
             await expect(service.update(10, OWNER, { financial_entity_id: 99 })).rejects.toMatchObject({
-                code: "ENTIDAD_FINANCIERA_NOT_FOUND",
+                code: ErrorCode.FINANCIAL_ENTITY_NOT_FOUND,
             });
             expect(gastosRepository.update).not.toHaveBeenCalled();
         });
@@ -1615,7 +1616,7 @@ describe("GastosService", () => {
             );
 
             await expect(service.update(10, OWNER, { financial_entity_id: 8 })).rejects.toMatchObject({
-                code: "GASTO_ENTIDAD_NO_EDITABLE",
+                code: ErrorCode.EXPENSE_ENTITY_NOT_EDITABLE,
                 status: 409,
             });
             expect(gastosRepository.update).not.toHaveBeenCalled();
@@ -1695,11 +1696,11 @@ describe("GastosService", () => {
             expect(categoriasRepository.setCategoriasForGasto).not.toHaveBeenCalled();
         });
 
-        it("responde GASTO_NOT_FOUND si el UPDATE no afecta ninguna fila", async () => {
+        it("responde EXPENSE_NOT_FOUND si el UPDATE no afecta ninguna fila", async () => {
             gastosRepository.update.mockResolvedValue([]);
 
             await expect(service.update(10, OWNER, { name: "Otro" })).rejects.toMatchObject({
-                code: "GASTO_NOT_FOUND",
+                code: ErrorCode.EXPENSE_NOT_FOUND,
             });
         });
 

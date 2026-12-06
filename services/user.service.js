@@ -47,7 +47,7 @@ export class UserService {
         );
 
         if (rows.length === 0) {
-            throw customError(ErrorCode.USUARIO_NOT_FOUND);
+            throw customError(ErrorCode.USER_NOT_FOUND);
         }
 
         return rows[0];
@@ -57,7 +57,7 @@ export class UserService {
         const rows = await this.userRepository.updateSueldo(userId, sueldo, sueldoCurrency);
 
         if (rows.length === 0) {
-            throw customError(ErrorCode.USUARIO_NOT_FOUND);
+            throw customError(ErrorCode.USER_NOT_FOUND);
         }
 
         return rows[0];
@@ -67,7 +67,7 @@ export class UserService {
         const rows = await this.userRepository.clearSueldo(userId);
 
         if (rows.length === 0) {
-            throw customError(ErrorCode.USUARIO_NOT_FOUND);
+            throw customError(ErrorCode.USER_NOT_FOUND);
         }
 
         return rows[0];
@@ -77,7 +77,7 @@ export class UserService {
         const rows = await this.userRepository.getPasswordInfo(userId);
 
         if (rows.length === 0) {
-            throw customError(ErrorCode.USUARIO_NOT_FOUND);
+            throw customError(ErrorCode.USER_NOT_FOUND);
         }
 
         return rows[0];
@@ -107,7 +107,7 @@ export class UserService {
               ? Boolean(await this.identity.signInWithPassword(info.email, currentPassword))
               : await bcrypt.compare(currentPassword, info.password);
         if (!matches) {
-            throw customError(ErrorCode.CONTRASENA_INCORRECTA);
+            throw customError(ErrorCode.INCORRECT_PASSWORD);
         }
         await this.rateLimitService.reset(rules);
     }
@@ -127,19 +127,19 @@ export class UserService {
                   }),
               )
             : await this.userRepository.updatePassword(userId, await bcrypt.hash(newPassword, 12));
-        if (!updated) throw customError(ErrorCode.USUARIO_NOT_FOUND);
+        if (!updated) throw customError(ErrorCode.USER_NOT_FOUND);
         return { has_password: true, token: signSessionToken(updated) };
     }
 
     async revokeSessions(userId) {
         const rows = await this.userRepository.revokeSessions(userId);
-        if (rows.length === 0) throw customError(ErrorCode.USUARIO_NOT_FOUND);
+        if (rows.length === 0) throw customError(ErrorCode.USER_NOT_FOUND);
         return { revoked: true };
     }
 
     async #confirmGoogleIdentity(info, idToken) {
         if (typeof idToken !== "string" || !idToken) {
-            throw customError(ErrorCode.REAUTENTICACION_REQUERIDA);
+            throw customError(ErrorCode.REAUTHENTICATION_REQUIRED);
         }
         const identity = await this.verifyIdToken(idToken);
         const sameAccount = info.firebase_user_id
@@ -148,7 +148,7 @@ export class UserService {
         const ageSeconds = this.now() / 1000 - Number(identity.authTime);
         const recent = Number.isFinite(ageSeconds) && ageSeconds <= REAUTH_MAX_AGE_SECONDS;
         if (!sameAccount || !recent) {
-            throw customError(ErrorCode.REAUTENTICACION_REQUERIDA);
+            throw customError(ErrorCode.REAUTHENTICATION_REQUIRED);
         }
     }
 
@@ -184,7 +184,7 @@ export class UserService {
 
         await this.tx(async () => {
             const [account] = await this.userRepository.lockForDeletion(userId);
-            if (!account) throw customError(ErrorCode.USUARIO_NOT_FOUND);
+            if (!account) throw customError(ErrorCode.USER_NOT_FOUND);
 
             const entidades = await this.userRepository.getActiveEntityIds(userId);
             await this.entidadesService.eliminarVarias(
@@ -206,17 +206,17 @@ export class UserService {
 
     getPushToken(userId, requestedUserId) {
         if (String(requestedUserId) !== String(userId)) {
-            throw customError(ErrorCode.NO_AUTORIZADO);
+            throw customError(ErrorCode.NOT_AUTHORIZED);
         }
         if (!isPushConfigured()) {
-            throw customError(ErrorCode.PUSH_NO_CONFIGURADO);
+            throw customError(ErrorCode.PUSH_NOT_CONFIGURED);
         }
         return generatePushToken(userId);
     }
 
     authorizeRealtimeChannel(userId, socketId, channelName) {
         if (channelName !== userChannel(userId)) {
-            throw customError(ErrorCode.NO_AUTORIZADO);
+            throw customError(ErrorCode.NOT_AUTHORIZED);
         }
         return this.authorizeChannel(socketId, channelName);
     }
@@ -225,7 +225,7 @@ export class UserService {
         const rows = await this.userRepository.updatePushLanguage(userId, language);
 
         if (rows.length === 0) {
-            throw customError(ErrorCode.USUARIO_NOT_FOUND);
+            throw customError(ErrorCode.USER_NOT_FOUND);
         }
 
         return rows[0];

@@ -3,6 +3,7 @@ import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import { UserController } from "../controller/user.controller.js";
 import { UserService } from "../services/user.service.js";
+import { ErrorCode } from "../utils/errors.js";
 
 vi.mock("../config/env.js", () => ({
     JWT_SECRET: "secreto-de-test",
@@ -67,8 +68,8 @@ describe("contraseña del usuario", () => {
     it("exige la contraseña actual si ya tiene una", async () => {
         userRepository.getPasswordInfo.mockResolvedValue([{ password: await bcrypt.hash("actual", 4) }]);
 
-        await expect(service.updatePassword(1, undefined, "nueva123")).rejects.toMatchObject({ code: "CONTRASENA_INCORRECTA" });
-        await expect(service.updatePassword(1, "mal", "nueva123")).rejects.toMatchObject({ code: "CONTRASENA_INCORRECTA" });
+        await expect(service.updatePassword(1, undefined, "nueva123")).rejects.toMatchObject({ code: ErrorCode.INCORRECT_PASSWORD });
+        await expect(service.updatePassword(1, "mal", "nueva123")).rejects.toMatchObject({ code: ErrorCode.INCORRECT_PASSWORD });
         expect(userRepository.updatePassword).not.toHaveBeenCalled();
     });
 
@@ -90,9 +91,9 @@ describe("contraseña del usuario", () => {
 
     it("limita los intentos con la contraseña actual", async () => {
         userRepository.getPasswordInfo.mockResolvedValue([{ password: await bcrypt.hash("actual", 4) }]);
-        rateLimitService.consume.mockRejectedValue(Object.assign(new Error("limite"), { code: "DEMASIADOS_INTENTOS" }));
+        rateLimitService.consume.mockRejectedValue(Object.assign(new Error("limite"), { code: ErrorCode.TOO_MANY_ATTEMPTS }));
 
-        await expect(service.updatePassword(1, "actual", "nueva123")).rejects.toMatchObject({ code: "DEMASIADOS_INTENTOS" });
+        await expect(service.updatePassword(1, "actual", "nueva123")).rejects.toMatchObject({ code: ErrorCode.TOO_MANY_ATTEMPTS });
 
         expect(userRepository.updatePassword).not.toHaveBeenCalled();
     });
@@ -154,7 +155,7 @@ describe("contraseña del usuario", () => {
         it("rechaza una contraseña actual que Firebase no reconoce", async () => {
             identity.signInWithPassword.mockResolvedValue(null);
 
-            await expect(service.updatePassword(1, "mal", "nueva123")).rejects.toMatchObject({ code: "CONTRASENA_INCORRECTA" });
+            await expect(service.updatePassword(1, "mal", "nueva123")).rejects.toMatchObject({ code: ErrorCode.INCORRECT_PASSWORD });
             expect(identity.setPassword).not.toHaveBeenCalled();
         });
 

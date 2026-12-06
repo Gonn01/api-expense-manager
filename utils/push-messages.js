@@ -34,7 +34,7 @@ const CATALOG = Object.freeze({
             [PusherEvent.ENTIDAD_VINCULADA]: (who) => `${who} te vinculó a una de sus entidades`,
             [PusherEvent.ENTIDAD_DESVINCULADA]: (who) => `${who} dejó de tener su entidad vinculada con vos`,
             [PusherEvent.ENTIDAD_ELIMINADA]: (who) => `${who} eliminó una entidad que tenía vinculada con vos`,
-            [PusherEvent.GASTO_POSTERGADO]: (who) => `${who} postergó un gasto compartido`,
+            [PusherEvent.EXPENSE_POSTPONED]: (who) => `${who} postergó un gasto compartido`,
             [PusherEvent.GASTO_POSTERGACION_QUITADA]: (who) => `${who} quitó la postergación de un gasto compartido`,
         },
         pauseEvents: {
@@ -81,7 +81,7 @@ const CATALOG = Object.freeze({
             [PusherEvent.ENTIDAD_VINCULADA]: (who) => `${who} linked you to one of their entities`,
             [PusherEvent.ENTIDAD_DESVINCULADA]: (who) => `${who} no longer has their entity linked to you`,
             [PusherEvent.ENTIDAD_ELIMINADA]: (who) => `${who} deleted an entity that was linked to you`,
-            [PusherEvent.GASTO_POSTERGADO]: (who) => `${who} postponed a shared expense`,
+            [PusherEvent.EXPENSE_POSTPONED]: (who) => `${who} postponed a shared expense`,
             [PusherEvent.GASTO_POSTERGACION_QUITADA]: (who) => `${who} removed the postponement of a shared expense`,
         },
         pauseEvents: {

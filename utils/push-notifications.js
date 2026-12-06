@@ -1,6 +1,7 @@
 import PushNotifications from "@pusher/push-notifications-server";
 import { BEAMS_INSTANCE_ID, BEAMS_SECRET_KEY } from "../config/env.js";
 import { buildPushMessage, isOwnPushAction } from "./push-messages.js";
+import { logRed } from "./logs-custom.js";
 
 const ANDROID_CHANNEL_ID = "shared_activity";
 const OPEN_SHARED_ROUTE = "notificaciones";
@@ -24,7 +25,7 @@ export async function removePushUser(userId) {
     try {
         await getClient().deleteUser(String(userId));
     } catch (err) {
-        console.error("Push delete user error:", err.message);
+        logRed("Push delete user error:", err.message);
     }
 }
 
@@ -33,7 +34,7 @@ const pushLanguageOf = async (userRepository, userId) => {
         const [row] = await userRepository.getPushLanguage(userId);
         return row?.push_language;
     } catch (err) {
-        console.error("Push language error:", err.message);
+        logRed("Push language error:", err.message);
         return undefined;
     }
 };
@@ -52,6 +53,6 @@ export const createPushSender = (userRepository) =>
                 },
             });
         } catch (err) {
-            console.error(`Push error [${event}]:`, err.message);
+            logRed(`Push error [${event}]:`, err.message);
         }
     };

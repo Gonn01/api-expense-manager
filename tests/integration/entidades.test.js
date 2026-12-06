@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createEntity, createUser, executeQuery, resetDatabase, startApi, stopApi } from "./support/harness.js";
+import { ErrorCode } from "../../utils/errors.js";
 
 let ana;
 let beto;
@@ -35,7 +36,7 @@ describe("crear una entidad vinculada", () => {
         const response = await ana.post("/entidades-financieras", { name: "Segunda", email: beto.email });
 
         expect(response.status).toBe(400);
-        expect(response.code).toBe("ENTIDAD_YA_VINCULADA");
+        expect(response.code).toBe(ErrorCode.ENTITY_ALREADY_LINKED);
         expect((await entidadesDe(ana)).map((e) => e.name)).toEqual(["Primera"]);
     });
 
@@ -43,8 +44,8 @@ describe("crear una entidad vinculada", () => {
         const inexistente = await ana.post("/entidades-financieras", { name: "Banco", email: "nadie@test.com" });
         const propia = await ana.post("/entidades-financieras", { name: "Banco", email: ana.email });
 
-        expect([inexistente.status, inexistente.code]).toEqual([404, "USUARIO_EMAIL_NOT_FOUND"]);
-        expect([propia.status, propia.code]).toEqual([400, "VINCULAR_CUENTA_PROPIA"]);
+        expect([inexistente.status, inexistente.code]).toEqual([404, ErrorCode.USER_EMAIL_NOT_FOUND]);
+        expect([propia.status, propia.code]).toEqual([400, ErrorCode.CANNOT_LINK_OWN_ACCOUNT]);
         expect(await entidadesDe(ana)).toEqual([]);
     });
 

@@ -49,18 +49,18 @@ export class PagosCompartidosService {
 
     async #assertContraparteDelPendiente(pend, userId) {
         if (String(pend.created_by_user_id) === String(userId)) {
-            throw customError(ErrorCode.NO_AUTORIZADO);
+            throw customError(ErrorCode.NOT_AUTHORIZED);
         }
         const [sibling] = await this.gastosRepository.getSharedSibling(pend.purchase_id);
         if (!sibling || String(sibling.counterparty_user_id) !== String(userId)) {
-            throw customError(ErrorCode.NO_AUTORIZADO);
+            throw customError(ErrorCode.NOT_AUTHORIZED);
         }
         return sibling;
     }
 
     async #getPendiente(movementId) {
         const [pend] = await this.movementsRepository.getPendingPaymentById(movementId);
-        if (!pend) throw customError(ErrorCode.PAGO_PENDIENTE_NOT_FOUND);
+        if (!pend) throw customError(ErrorCode.PENDING_PAYMENT_NOT_FOUND);
         return pend;
     }
 
@@ -92,7 +92,7 @@ export class PagosCompartidosService {
             this.movementsRepository.confirmPendingPayments(pendIds),
             this.gastosRepository.getByIds(copiaIds),
         ]);
-        if (confirmados.length !== pendIds.length) throw customError(ErrorCode.PAGO_PENDIENTE_NOT_FOUND);
+        if (confirmados.length !== pendIds.length) throw customError(ErrorCode.PENDING_PAYMENT_NOT_FOUND);
 
         const copiaPorId = new Map(copias.map((c) => [String(c.id), { ...c }]));
         const logs = [];
@@ -125,7 +125,7 @@ export class PagosCompartidosService {
             this.movementsRepository.confirmPendingPayment(pend.id),
             this.gastosRepository.getById(copiaId),
         ]);
-        if (!confirmed) throw customError(ErrorCode.PAGO_PENDIENTE_NOT_FOUND);
+        if (!confirmed) throw customError(ErrorCode.PENDING_PAYMENT_NOT_FOUND);
 
         const mirror = await this.#registrarPagoEnCopia(copia, pend, comment);
 
@@ -183,7 +183,7 @@ export class PagosCompartidosService {
                 this.movementsRepository.closePendingPayment(pend.id, MovementType.PAYMENT_REJECTED),
                 this.#desmarcarDeSesion(session, sibling.sibling_id),
             ]);
-            if (!rejected) throw customError(ErrorCode.PAGO_PENDIENTE_NOT_FOUND);
+            if (!rejected) throw customError(ErrorCode.PENDING_PAYMENT_NOT_FOUND);
 
             await this.#notificar(pend.created_by_user_id, PusherEvent.PAGO_RECHAZADO, pend.purchase_id, userId, {
                 actorName,
@@ -196,7 +196,7 @@ export class PagosCompartidosService {
         return this.tx(async () => {
             const pend = await this.#getPendiente(movementId);
             if (String(pend.created_by_user_id) !== String(userId)) {
-                throw customError(ErrorCode.NO_AUTORIZADO);
+                throw customError(ErrorCode.NOT_AUTHORIZED);
             }
             const [sibling] = await this.gastosRepository.getSharedSibling(pend.purchase_id);
             await this.gastosRepository.lockPurchases([pend.purchase_id, sibling?.sibling_id]);
@@ -205,7 +205,7 @@ export class PagosCompartidosService {
                 pend.id,
                 MovementType.PAYMENT_WITHDRAWN,
             );
-            if (!withdrawn) throw customError(ErrorCode.PAGO_PENDIENTE_NOT_FOUND);
+            if (!withdrawn) throw customError(ErrorCode.PENDING_PAYMENT_NOT_FOUND);
 
             await this.#notificar(sibling?.counterparty_user_id, PusherEvent.PAGO_RETIRADO, pend.purchase_id, userId);
             return withdrawn;
@@ -330,7 +330,7 @@ export class PagosCompartidosService {
     async #getPagoConPartes(movementId, userId) {
         const [pago] = await this.movementsRepository.getPaymentById(movementId);
         if (!pago || pago.movement_type !== MovementType.PAYMENT) {
-            throw customError(ErrorCode.PAGO_NOT_FOUND);
+            throw customError(ErrorCode.PAYMENT_NOT_FOUND);
         }
 
         const [[row], [sibling], [owner]] = await Promise.all([
@@ -338,11 +338,11 @@ export class PagosCompartidosService {
             this.gastosRepository.getSharedSibling(pago.purchase_id),
             this.gastosRepository.getEntityOwnerByPurchaseId(pago.purchase_id),
         ]);
-        if (!row || !sibling) throw customError(ErrorCode.PAGO_NOT_FOUND);
+        if (!row || !sibling) throw customError(ErrorCode.PAYMENT_NOT_FOUND);
 
         const isOwner = Boolean(row.owned);
         const isCounterparty = String(sibling.counterparty_user_id) === String(userId);
-        if (!isOwner && !isCounterparty) throw customError(ErrorCode.NO_AUTORIZADO);
+        if (!isOwner && !isCounterparty) throw customError(ErrorCode.NOT_AUTHORIZED);
 
         const otherUserId = isOwner ? sibling.counterparty_user_id : owner?.user_id;
         return { pago, sibling, otherUserId };
@@ -354,7 +354,7 @@ export class PagosCompartidosService {
 
         const [pago] = await this.movementsRepository.getPaymentById(partes.pago.id);
         if (!pago || pago.movement_type !== MovementType.PAYMENT) {
-            throw customError(ErrorCode.PAGO_NOT_FOUND);
+            throw customError(ErrorCode.PAYMENT_NOT_FOUND);
         }
         return { ...partes, pago };
     }
@@ -362,7 +362,7 @@ export class PagosCompartidosService {
     async #cerrarSolicitudReversion(pago, movementType, userId) {
         const ids = this.#idsDelPar(pago);
         const rows = await this.movementsRepository.clearReversalRequest(ids);
-        if (!rows.length) throw customError(ErrorCode.REVERSION_NOT_FOUND);
+        if (!rows.length) throw customError(ErrorCode.REVERSAL_NOT_FOUND);
 
         await this.movementsRepository.logPaymentEvent(ids, movementType, userId);
         return rows.find((r) => String(r.id) === String(pago.id)) ?? rows[0];
@@ -376,12 +376,12 @@ export class PagosCompartidosService {
         return this.tx(async () => {
             const { pago, otherUserId } = await this.#pagoBloqueado(movementId, userId);
             if (pago.reversal_requested_by_user_id != null) {
-                throw customError(ErrorCode.REVERSION_YA_SOLICITADA);
+                throw customError(ErrorCode.REVERSAL_ALREADY_REQUESTED);
             }
 
             const ids = this.#idsDelPar(pago);
             const rows = await this.movementsRepository.setReversalRequest(ids, userId);
-            if (!rows.length) throw customError(ErrorCode.REVERSION_YA_SOLICITADA);
+            if (!rows.length) throw customError(ErrorCode.REVERSAL_ALREADY_REQUESTED);
 
             await this.movementsRepository.logPaymentEvent(ids, MovementType.REVERSAL_REQUESTED, userId);
             await this.#notificar(otherUserId, PusherEvent.PAGO_REVERSION_SOLICITADA, pago.purchase_id, userId);
@@ -392,9 +392,9 @@ export class PagosCompartidosService {
     async cancelarReversion(movementId, userId) {
         return this.tx(async () => {
             const { pago, otherUserId } = await this.#pagoBloqueado(movementId, userId);
-            if (pago.reversal_requested_by_user_id == null) throw customError(ErrorCode.REVERSION_NOT_FOUND);
+            if (pago.reversal_requested_by_user_id == null) throw customError(ErrorCode.REVERSAL_NOT_FOUND);
             if (String(pago.reversal_requested_by_user_id) !== String(userId)) {
-                throw customError(ErrorCode.NO_AUTORIZADO);
+                throw customError(ErrorCode.NOT_AUTHORIZED);
             }
 
             const cerrado = await this.#cerrarSolicitudReversion(pago, MovementType.REVERSAL_CANCELLED, userId);
@@ -409,7 +409,7 @@ export class PagosCompartidosService {
             this.#assertPuedeResponder(pago, userId);
 
             const reverted = await this.movementsRepository.revertRequestedPayments(this.#idsDelPar(pago));
-            if (!reverted.length) throw customError(ErrorCode.REVERSION_NOT_FOUND);
+            if (!reverted.length) throw customError(ErrorCode.REVERSAL_NOT_FOUND);
 
             const fecha = new Date();
             await this.movementsRepository.createGastoLogs(
@@ -449,9 +449,9 @@ export class PagosCompartidosService {
     }
 
     #assertPuedeResponder(pago, userId) {
-        if (pago.reversal_requested_by_user_id == null) throw customError(ErrorCode.REVERSION_NOT_FOUND);
+        if (pago.reversal_requested_by_user_id == null) throw customError(ErrorCode.REVERSAL_NOT_FOUND);
         if (String(pago.reversal_requested_by_user_id) === String(userId)) {
-            throw customError(ErrorCode.NO_AUTORIZADO);
+            throw customError(ErrorCode.NOT_AUTHORIZED);
         }
     }
 }

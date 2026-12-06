@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import { AuthService } from "../services/auth.service.js";
+import { ErrorCode } from "../utils/errors.js";
 
 vi.mock("../config/env.js", () => ({ JWT_SECRET: "secreto-de-test", FIREBASE_PROJECT_ID: "proyecto" }));
 
@@ -58,7 +59,7 @@ describe("AuthService", () => {
         it("busca el correo normalizado", async () => {
             authRepository.findUserWithPasswordByEmail.mockResolvedValue([]);
 
-            await expect(service.login(" Juan@Test.COM ", "1234")).rejects.toMatchObject({ code: "CREDENCIALES_INVALIDAS" });
+            await expect(service.login(" Juan@Test.COM ", "1234")).rejects.toMatchObject({ code: ErrorCode.INVALID_CREDENTIALS });
 
             expect(authRepository.findUserWithPasswordByEmail).toHaveBeenCalledWith("juan@test.com");
         });
@@ -67,35 +68,35 @@ describe("AuthService", () => {
             const hash = await bcrypt.hash("1234", 4);
             authRepository.findUserWithPasswordByEmail.mockResolvedValue([{ ...publicUser, password: hash }]);
 
-            await expect(service.login("juan@test.com", "otra")).rejects.toMatchObject({ code: "CREDENCIALES_INVALIDAS" });
+            await expect(service.login("juan@test.com", "otra")).rejects.toMatchObject({ code: ErrorCode.INVALID_CREDENTIALS });
         });
 
         it("rechaza con credenciales inválidas si el usuario solo entra con Google", async () => {
             authRepository.findUserWithPasswordByEmail.mockResolvedValue([{ ...publicUser, password: null }]);
 
-            await expect(service.login("juan@test.com", "1234")).rejects.toMatchObject({ code: "CREDENCIALES_INVALIDAS" });
+            await expect(service.login("juan@test.com", "1234")).rejects.toMatchObject({ code: ErrorCode.INVALID_CREDENTIALS });
         });
 
         it("rechaza con credenciales inválidas si el email no existe", async () => {
             authRepository.findUserWithPasswordByEmail.mockResolvedValue([]);
 
-            await expect(service.login("nadie@test.com", "1234")).rejects.toMatchObject({ code: "CREDENCIALES_INVALIDAS" });
+            await expect(service.login("nadie@test.com", "1234")).rejects.toMatchObject({ code: ErrorCode.INVALID_CREDENTIALS });
         });
 
         it("compara contra un hash aunque el email no exista", async () => {
             authRepository.findUserWithPasswordByEmail.mockResolvedValue([]);
             const compare = vi.spyOn(bcrypt, "compare");
 
-            await expect(service.login("nadie@test.com", "1234")).rejects.toMatchObject({ code: "CREDENCIALES_INVALIDAS" });
+            await expect(service.login("nadie@test.com", "1234")).rejects.toMatchObject({ code: ErrorCode.INVALID_CREDENTIALS });
 
             expect(compare).toHaveBeenCalledWith("1234", expect.stringMatching(/^\$2b\$12\$/));
             compare.mockRestore();
         });
 
         it("no consulta la cuenta si se superó el límite de intentos", async () => {
-            rateLimitService.consume.mockRejectedValue(Object.assign(new Error("limite"), { code: "DEMASIADOS_INTENTOS" }));
+            rateLimitService.consume.mockRejectedValue(Object.assign(new Error("limite"), { code: ErrorCode.TOO_MANY_ATTEMPTS }));
 
-            await expect(service.login("juan@test.com", "1234", { clientIp: "1.1.1.1" })).rejects.toMatchObject({ code: "DEMASIADOS_INTENTOS" });
+            await expect(service.login("juan@test.com", "1234", { clientIp: "1.1.1.1" })).rejects.toMatchObject({ code: ErrorCode.TOO_MANY_ATTEMPTS });
 
             expect(authRepository.findUserWithPasswordByEmail).not.toHaveBeenCalled();
         });
@@ -137,14 +138,14 @@ describe("AuthService", () => {
         it("rechaza un correo que ya tiene contraseña", async () => {
             authRepository.findUserWithPasswordByEmail.mockResolvedValue([{ ...publicUser, password: "hash" }]);
 
-            await expect(service.register("Juan", "juan@test.com", "123456")).rejects.toMatchObject({ code: "EMAIL_YA_REGISTRADO" });
+            await expect(service.register("Juan", "juan@test.com", "123456")).rejects.toMatchObject({ code: ErrorCode.EMAIL_ALREADY_REGISTERED });
             expect(authRepository.createUser).not.toHaveBeenCalled();
         });
 
         it("no agrega una contraseña a una cuenta creada con Google", async () => {
             authRepository.findUserWithPasswordByEmail.mockResolvedValue([{ ...publicUser, password: null }]);
 
-            await expect(service.register("Juan", "juan@test.com", "123456")).rejects.toMatchObject({ code: "EMAIL_REGISTRADO_CON_GOOGLE" });
+            await expect(service.register("Juan", "juan@test.com", "123456")).rejects.toMatchObject({ code: ErrorCode.EMAIL_REGISTERED_WITH_GOOGLE });
             expect(authRepository.createUser).not.toHaveBeenCalled();
             expect(authRepository.linkFirebaseId).not.toHaveBeenCalled();
         });
@@ -153,15 +154,15 @@ describe("AuthService", () => {
             authRepository.findUserWithPasswordByEmail.mockResolvedValue([]);
             authRepository.createUser.mockRejectedValue(Object.assign(new Error("duplicate"), { code: "23505" }));
 
-            await expect(service.register("Juan", "juan@test.com", "123456")).rejects.toMatchObject({ code: "EMAIL_YA_REGISTRADO" });
+            await expect(service.register("Juan", "juan@test.com", "123456")).rejects.toMatchObject({ code: ErrorCode.EMAIL_ALREADY_REGISTERED });
         });
     });
 
     describe("firebaseLogin", () => {
         it("no consulta la base si el token es inválido", async () => {
-            verifyIdToken.mockRejectedValue(Object.assign(new Error("invalid"), { code: "GOOGLE_TOKEN_INVALIDO" }));
+            verifyIdToken.mockRejectedValue(Object.assign(new Error("invalid"), { code: ErrorCode.INVALID_GOOGLE_TOKEN }));
 
-            await expect(service.firebaseLogin("falso")).rejects.toMatchObject({ code: "GOOGLE_TOKEN_INVALIDO" });
+            await expect(service.firebaseLogin("falso")).rejects.toMatchObject({ code: ErrorCode.INVALID_GOOGLE_TOKEN });
 
             expect(authRepository.findUserByFirebaseId).not.toHaveBeenCalled();
             expect(authRepository.findUserWithPasswordByEmail).not.toHaveBeenCalled();
@@ -201,7 +202,7 @@ describe("AuthService", () => {
         it("rechaza un correo sin verificar sin crear ni vincular", async () => {
             verifyIdToken.mockResolvedValue({ ...googleIdentity, emailVerified: false });
 
-            await expect(service.firebaseLogin("id-token")).rejects.toMatchObject({ code: "GOOGLE_EMAIL_NO_VERIFICADO" });
+            await expect(service.firebaseLogin("id-token")).rejects.toMatchObject({ code: ErrorCode.GOOGLE_EMAIL_NOT_VERIFIED });
 
             expect(authRepository.createUser).not.toHaveBeenCalled();
             expect(authRepository.linkFirebaseId).not.toHaveBeenCalled();
@@ -231,12 +232,12 @@ describe("AuthService", () => {
             });
 
             it("pide la contraseña antes de vincular", async () => {
-                await expect(service.firebaseLogin("id-token")).rejects.toMatchObject({ code: "VINCULACION_REQUIERE_CONTRASENA" });
+                await expect(service.firebaseLogin("id-token")).rejects.toMatchObject({ code: ErrorCode.LINK_REQUIRES_PASSWORD });
                 expect(authRepository.linkFirebaseId).not.toHaveBeenCalled();
             });
 
             it("rechaza una contraseña incorrecta", async () => {
-                await expect(service.firebaseLogin("id-token", { password: "otra" })).rejects.toMatchObject({ code: "CONTRASENA_INCORRECTA" });
+                await expect(service.firebaseLogin("id-token", { password: "otra" })).rejects.toMatchObject({ code: ErrorCode.INCORRECT_PASSWORD });
                 expect(authRepository.linkFirebaseId).not.toHaveBeenCalled();
             });
 
@@ -253,7 +254,7 @@ describe("AuthService", () => {
             });
 
             it("no descarta con un valor que no sea true", async () => {
-                await expect(service.firebaseLogin("id-token", { discardPassword: "true" })).rejects.toMatchObject({ code: "VINCULACION_REQUIERE_CONTRASENA" });
+                await expect(service.firebaseLogin("id-token", { discardPassword: "true" })).rejects.toMatchObject({ code: ErrorCode.LINK_REQUIRES_PASSWORD });
             });
         });
 
@@ -261,14 +262,14 @@ describe("AuthService", () => {
             verifyIdToken.mockResolvedValue({ ...googleIdentity, emailVerified: false });
             authRepository.findUserByFirebaseId.mockResolvedValue([publicUser]);
 
-            await expect(service.firebaseLogin("id-token")).rejects.toMatchObject({ code: "GOOGLE_EMAIL_NO_VERIFICADO" });
+            await expect(service.firebaseLogin("id-token")).rejects.toMatchObject({ code: ErrorCode.GOOGLE_EMAIL_NOT_VERIFIED });
         });
     });
 
     describe("sin Firebase configurado", () => {
         it("no ofrece reenviar la verificación ni recuperar la contraseña", async () => {
-            await expect(service.resendVerification("juan@test.com", "secreta")).rejects.toMatchObject({ code: "AUTH_EMAIL_NO_CONFIGURADO" });
-            await expect(service.requestPasswordReset("juan@test.com")).rejects.toMatchObject({ code: "AUTH_EMAIL_NO_CONFIGURADO" });
+            await expect(service.resendVerification("juan@test.com", "secreta")).rejects.toMatchObject({ code: ErrorCode.AUTH_EMAIL_NOT_CONFIGURED });
+            await expect(service.requestPasswordReset("juan@test.com")).rejects.toMatchObject({ code: ErrorCode.AUTH_EMAIL_NOT_CONFIGURED });
         });
 
         it("el registro no manda verificación", async () => {
@@ -316,7 +317,7 @@ describe("AuthService", () => {
             it("rechaza un email sin verificar sin tocar la base", async () => {
                 identity.verify.mockResolvedValue({ ...verified, emailVerified: false });
 
-                await expect(service.login("juan@test.com", "secreta")).rejects.toMatchObject({ code: "EMAIL_NO_VERIFICADO" });
+                await expect(service.login("juan@test.com", "secreta")).rejects.toMatchObject({ code: ErrorCode.EMAIL_NOT_VERIFIED });
 
                 expect(authRepository.findUserWithPasswordByFirebaseId).not.toHaveBeenCalled();
                 expect(rateLimitService.reset).not.toHaveBeenCalled();
@@ -369,7 +370,7 @@ describe("AuthService", () => {
                 });
 
                 it("rechaza una contraseña incorrecta sin migrar", async () => {
-                    await expect(service.login("juan@test.com", "otra")).rejects.toMatchObject({ code: "CREDENCIALES_INVALIDAS" });
+                    await expect(service.login("juan@test.com", "otra")).rejects.toMatchObject({ code: ErrorCode.INVALID_CREDENTIALS });
 
                     expect(identity.setPassword).not.toHaveBeenCalled();
                 });
@@ -377,7 +378,7 @@ describe("AuthService", () => {
                 it("no acepta la contraseña vieja si Firebase ya tiene una", async () => {
                     identity.hasPasswordProvider.mockResolvedValue(true);
 
-                    await expect(service.login("juan@test.com", "secreta")).rejects.toMatchObject({ code: "CREDENCIALES_INVALIDAS" });
+                    await expect(service.login("juan@test.com", "secreta")).rejects.toMatchObject({ code: ErrorCode.INVALID_CREDENTIALS });
 
                     expect(identity.setPassword).not.toHaveBeenCalled();
                     expect(authRepository.moveToFirebase).toHaveBeenCalledWith(1, null);
@@ -388,7 +389,7 @@ describe("AuthService", () => {
                 identity.signInWithPassword.mockResolvedValue(null);
                 authRepository.findUserWithPasswordByEmail.mockResolvedValue([]);
 
-                await expect(service.login("juan@test.com", "secreta")).rejects.toMatchObject({ code: "CREDENCIALES_INVALIDAS" });
+                await expect(service.login("juan@test.com", "secreta")).rejects.toMatchObject({ code: ErrorCode.INVALID_CREDENTIALS });
             });
         });
 
@@ -409,7 +410,7 @@ describe("AuthService", () => {
                 authRepository.findUserWithPasswordByEmail.mockResolvedValue([{ ...publicUser, password: null }]);
                 identity.hasPasswordProvider.mockResolvedValue(true);
 
-                await expect(service.register("Juan", "juan@test.com", "123456")).rejects.toMatchObject({ code: "EMAIL_YA_REGISTRADO" });
+                await expect(service.register("Juan", "juan@test.com", "123456")).rejects.toMatchObject({ code: ErrorCode.EMAIL_ALREADY_REGISTERED });
                 expect(identity.signUp).not.toHaveBeenCalled();
             });
         });
@@ -436,13 +437,13 @@ describe("AuthService", () => {
             it("exige la contraseña correcta", async () => {
                 identity.signInWithPassword.mockResolvedValue(null);
 
-                await expect(service.resendVerification("juan@test.com", "otra")).rejects.toMatchObject({ code: "CREDENCIALES_INVALIDAS" });
+                await expect(service.resendVerification("juan@test.com", "otra")).rejects.toMatchObject({ code: ErrorCode.INVALID_CREDENTIALS });
             });
 
             it("limita los pedidos por correo", async () => {
-                rateLimitService.consume.mockRejectedValue(Object.assign(new Error("limite"), { code: "DEMASIADOS_INTENTOS" }));
+                rateLimitService.consume.mockRejectedValue(Object.assign(new Error("limite"), { code: ErrorCode.TOO_MANY_ATTEMPTS }));
 
-                await expect(service.resendVerification("juan@test.com", "secreta")).rejects.toMatchObject({ code: "DEMASIADOS_INTENTOS" });
+                await expect(service.resendVerification("juan@test.com", "secreta")).rejects.toMatchObject({ code: ErrorCode.TOO_MANY_ATTEMPTS });
                 expect(identity.signInWithPassword).not.toHaveBeenCalled();
             });
         });

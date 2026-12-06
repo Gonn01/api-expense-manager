@@ -28,7 +28,7 @@ export class AuthService {
     }
 
     #requireFirebase() {
-        if (!this.#usesFirebase) throw customError(ErrorCode.AUTH_EMAIL_NO_CONFIGURADO);
+        if (!this.#usesFirebase) throw customError(ErrorCode.AUTH_EMAIL_NOT_CONFIGURED);
     }
 
     #session(account) {
@@ -59,7 +59,7 @@ export class AuthService {
     async #loginWithLegacyPassword(email, password) {
         const [account] = await this.authRepository.findUserWithPasswordByEmail(email);
         if (!(await this.#legacyPasswordMatches(account, password))) {
-            throw customError(ErrorCode.CREDENCIALES_INVALIDAS);
+            throw customError(ErrorCode.INVALID_CREDENTIALS);
         }
         return account;
     }
@@ -69,14 +69,14 @@ export class AuthService {
         if (!signIn) return this.#migrateLegacyPassword(email, password);
 
         const identity = await this.identity.verify(signIn.idToken);
-        if (!identity.emailVerified) throw customError(ErrorCode.EMAIL_NO_VERIFICADO);
+        if (!identity.emailVerified) throw customError(ErrorCode.EMAIL_NOT_VERIFIED);
         return this.#resolvePasswordAccount(identity, email);
     }
 
     async #migrateLegacyPassword(email, password) {
         const [account] = await this.authRepository.findUserWithPasswordByEmail(email);
         const matches = await this.#legacyPasswordMatches(account, password);
-        if (!matches) throw customError(ErrorCode.CREDENCIALES_INVALIDAS);
+        if (!matches) throw customError(ErrorCode.INVALID_CREDENTIALS);
 
         const firebaseHasPassword = await this.identity.hasPasswordProvider({
             uid: account.firebase_user_id,
@@ -84,7 +84,7 @@ export class AuthService {
         });
         if (firebaseHasPassword) {
             await this.authRepository.moveToFirebase(account.id, account.firebase_user_id);
-            throw customError(ErrorCode.CREDENCIALES_INVALIDAS);
+            throw customError(ErrorCode.INVALID_CREDENTIALS);
         }
 
         const firebaseId = await this.identity.setPassword({
@@ -135,7 +135,7 @@ export class AuthService {
 
     async #resolveGoogleAccount(identity, linkOptions, canRetry = true) {
         if (!identity.email || !identity.emailVerified) {
-            throw customError(ErrorCode.GOOGLE_EMAIL_NO_VERIFICADO);
+            throw customError(ErrorCode.GOOGLE_EMAIL_NOT_VERIFIED);
         }
 
         const byFirebaseId = await this.authRepository.findUserByFirebaseId(identity.firebaseId);
@@ -170,12 +170,12 @@ export class AuthService {
 
         if (account.password && !shouldDiscard) {
             if (typeof password !== "string" || password.length === 0) {
-                throw customError(ErrorCode.VINCULACION_REQUIERE_CONTRASENA);
+                throw customError(ErrorCode.LINK_REQUIRES_PASSWORD);
             }
             const rules = AuthRateLimits.password(account.id);
             await this.rateLimitService.consume(rules);
             if (!(await bcrypt.compare(password, account.password))) {
-                throw customError(ErrorCode.CONTRASENA_INCORRECTA);
+                throw customError(ErrorCode.INCORRECT_PASSWORD);
             }
             await this.rateLimitService.reset(rules);
         }
@@ -202,7 +202,7 @@ export class AuthService {
                         uid: existing[0].firebase_user_id,
                         email: normalizedEmail,
                     })));
-            throw customError(hasPassword ? ErrorCode.EMAIL_YA_REGISTRADO : ErrorCode.EMAIL_REGISTRADO_CON_GOOGLE);
+            throw customError(hasPassword ? ErrorCode.EMAIL_ALREADY_REGISTERED : ErrorCode.EMAIL_REGISTERED_WITH_GOOGLE);
         }
 
         if (!this.#usesFirebase) {
@@ -221,7 +221,7 @@ export class AuthService {
             await this.authRepository.createUser(name, email, hash, firebaseId);
         } catch (err) {
             if (isUniqueViolation(err)) {
-                throw customError(ErrorCode.EMAIL_YA_REGISTRADO);
+                throw customError(ErrorCode.EMAIL_ALREADY_REGISTERED);
             }
             throw err;
         }
@@ -233,7 +233,7 @@ export class AuthService {
         await this.rateLimitService.consume(AuthRateLimits.verificationEmail(normalizedEmail, clientIp));
 
         const signIn = await this.identity.signInWithPassword(normalizedEmail, password);
-        if (!signIn) throw customError(ErrorCode.CREDENCIALES_INVALIDAS);
+        if (!signIn) throw customError(ErrorCode.INVALID_CREDENTIALS);
 
         const identity = await this.identity.verify(signIn.idToken);
         if (identity.emailVerified) return { verification_sent: false, already_verified: true };

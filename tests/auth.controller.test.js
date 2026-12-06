@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { AuthController } from "../controller/auth.controller.js";
+import { ErrorCode } from "../utils/errors.js";
 
 function makeRes() {
     const res = {};
@@ -54,7 +55,7 @@ describe("AuthController", () => {
             await controller.register(req, res);
 
             expect(res.status).toHaveBeenCalledWith(400);
-            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Faltan campos", code: "VALIDATION_ERROR" }));
+            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Faltan campos", code: ErrorCode.VALIDATION_ERROR }));
             expect(authService.register).not.toHaveBeenCalled();
         });
 
@@ -89,7 +90,7 @@ describe("AuthController", () => {
             await controller.login(req, res);
 
             expect(res.status).toHaveBeenCalledWith(400);
-            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Faltan campos", code: "VALIDATION_ERROR" }));
+            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Faltan campos", code: ErrorCode.VALIDATION_ERROR }));
             expect(authService.login).not.toHaveBeenCalled();
         });
 
@@ -124,7 +125,7 @@ describe("AuthController", () => {
             await controller.firebaseLogin(req, res);
 
             expect(res.status).toHaveBeenCalledWith(400);
-            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Token faltante", code: "VALIDATION_ERROR" }));
+            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Token faltante", code: ErrorCode.VALIDATION_ERROR }));
             expect(authService.firebaseLogin).not.toHaveBeenCalled();
         });
 

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
 import jwt from "jsonwebtoken";
+import { ErrorCode } from "../utils/errors.js";
 
 const TEST_SECRET = "secreto-de-test";
 
@@ -186,7 +187,7 @@ describe("identidad del usuario", () => {
         const body = await response.json();
 
         expect(response.status).toBe(404);
-        expect(body.code).toBe("ENTIDAD_NOT_FOUND");
+        expect(body.code).toBe(ErrorCode.ENTITY_NOT_FOUND);
         expect(businessCalls()[0][1]).toEqual(["5", 42]);
     });
 

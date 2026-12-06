@@ -74,10 +74,10 @@ export class NotificacionesService {
 
         const notification = await this.tx(async () => {
             const [row] = await this.notificacionesRepository.getForUpdate(id, userId);
-            if (!row) throw customError(ErrorCode.NOTIFICACION_NOT_FOUND);
+            if (!row) throw customError(ErrorCode.NOTIFICATION_NOT_FOUND);
 
             const data = parseData(row.data);
-            if (!ofreceEliminar(row.event, data)) throw customError(ErrorCode.NOTIFICACION_SIN_ACCION);
+            if (!ofreceEliminar(row.event, data)) throw customError(ErrorCode.NOTIFICATION_WITHOUT_ACTION);
             if (data.deleteAnswer) return { ...row, data };
 
             if (eliminar && row.event === PusherEvent.ENTIDAD_ELIMINADA) {
@@ -108,7 +108,7 @@ export class NotificacionesService {
         try {
             await this.entidadesService.eliminar(entityId, userId, { avisar: false });
         } catch (err) {
-            if (err?.code !== ErrorCode.ENTIDAD_NOT_FOUND) throw err;
+            if (err?.code !== ErrorCode.ENTITY_NOT_FOUND) throw err;
         }
         await triggerCompartidos(userId, PusherEvent.ENTIDAD_ELIMINADA, { entityId, actorId: userId });
     }
@@ -117,7 +117,7 @@ export class NotificacionesService {
         try {
             await this.gastosService.delete(gastoId, userId);
         } catch (err) {
-            if (err?.code !== ErrorCode.GASTO_NOT_FOUND) throw err;
+            if (err?.code !== ErrorCode.EXPENSE_NOT_FOUND) throw err;
         }
     }
 

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ErrorCode } from "../utils/errors.js";
 
 vi.mock("../db.js", () => ({ withTransaction: (fn) => fn(), bestEffort: (fn) => fn() }));
 vi.mock("../utils/logs-custom.js", () => ({ logRed: vi.fn() }));
@@ -77,7 +78,7 @@ describe("EntidadesFinancierasService: operaciones", () => {
         it("no lee los gastos de una entidad ajena", async () => {
             entidadesFinancierasRepository.getById.mockResolvedValue([]);
 
-            await expect(service.obtenerPorId(ENTIDAD, USER)).rejects.toMatchObject({ code: "ENTIDAD_NOT_FOUND" });
+            await expect(service.obtenerPorId(ENTIDAD, USER)).rejects.toMatchObject({ code: ErrorCode.ENTITY_NOT_FOUND });
             expect(gastosRepository.getPendingByEntidad).not.toHaveBeenCalled();
         });
     });
@@ -147,7 +148,7 @@ describe("EntidadesFinancierasService: operaciones", () => {
             entidadesFinancierasRepository.getById.mockResolvedValue([]);
 
             await expect(service.listarGastos(ENTIDAD, USER, { estado: "activos" })).rejects.toMatchObject({
-                code: "ENTIDAD_NOT_FOUND",
+                code: ErrorCode.ENTITY_NOT_FOUND,
             });
         });
     });
@@ -170,7 +171,7 @@ describe("EntidadesFinancierasService: operaciones", () => {
         it("rechaza una entidad ajena", async () => {
             entidadesFinancierasRepository.getById.mockResolvedValue([]);
 
-            await expect(service.listarMovements(ENTIDAD, USER)).rejects.toMatchObject({ code: "ENTIDAD_NOT_FOUND" });
+            await expect(service.listarMovements(ENTIDAD, USER)).rejects.toMatchObject({ code: ErrorCode.ENTITY_NOT_FOUND });
         });
     });
 
@@ -185,7 +186,7 @@ describe("EntidadesFinancierasService: operaciones", () => {
         it("rechaza un nombre repetido", async () => {
             entidadesFinancierasRepository.findByName.mockResolvedValue([entidad()]);
 
-            await expect(service.crear("Banco", USER)).rejects.toMatchObject({ code: "ENTIDAD_YA_EXISTE" });
+            await expect(service.crear("Banco", USER)).rejects.toMatchObject({ code: ErrorCode.ENTITY_ALREADY_EXISTS });
             expect(entidadesFinancierasRepository.create).not.toHaveBeenCalled();
         });
     });
@@ -217,7 +218,7 @@ describe("EntidadesFinancierasService: operaciones", () => {
             entidadesFinancierasRepository.getById.mockResolvedValue([]);
 
             await expect(service.actualizar(ENTIDAD, "Nuevo", USER)).rejects.toMatchObject({
-                code: "ENTIDAD_NOT_FOUND",
+                code: ErrorCode.ENTITY_NOT_FOUND,
             });
             expect(entidadesFinancierasRepository.update).not.toHaveBeenCalled();
         });
@@ -268,7 +269,7 @@ describe("EntidadesFinancierasService: operaciones", () => {
             entidadesFinancierasRepository.getById.mockResolvedValue([]);
 
             await expect(service.actualizarAliasMercadoPago(ENTIDAD, "banco.demo", USER)).rejects.toMatchObject({
-                code: "ENTIDAD_NOT_FOUND",
+                code: ErrorCode.ENTITY_NOT_FOUND,
             });
             expect(entidadesFinancierasRepository.setMercadoPagoAlias).not.toHaveBeenCalled();
         });
@@ -285,7 +286,7 @@ describe("EntidadesFinancierasService: operaciones", () => {
             entidadesFinancierasRepository.getById.mockResolvedValue([]);
 
             await expect(service.marcarFavorito(ENTIDAD, USER, true)).rejects.toMatchObject({
-                code: "ENTIDAD_NOT_FOUND",
+                code: ErrorCode.ENTITY_NOT_FOUND,
             });
             expect(entidadesFinancierasRepository.setFavorite).not.toHaveBeenCalled();
         });
@@ -322,7 +323,7 @@ describe("EntidadesFinancierasService: operaciones", () => {
             authRepository.findUserByEmail.mockResolvedValue([]);
 
             await expect(service.vincularUsuario(ENTIDAD, USER, "x@test.com")).rejects.toMatchObject({
-                code: "USUARIO_EMAIL_NOT_FOUND",
+                code: ErrorCode.USER_EMAIL_NOT_FOUND,
             });
         });
 
@@ -330,7 +331,7 @@ describe("EntidadesFinancierasService: operaciones", () => {
             authRepository.findUserByEmail.mockResolvedValue([{ id: String(USER), name: "Yo", email: "yo@test.com" }]);
 
             await expect(service.vincularUsuario(ENTIDAD, USER, "yo@test.com")).rejects.toMatchObject({
-                code: "VINCULAR_CUENTA_PROPIA",
+                code: ErrorCode.CANNOT_LINK_OWN_ACCOUNT,
             });
         });
 
@@ -338,7 +339,7 @@ describe("EntidadesFinancierasService: operaciones", () => {
             entidadesFinancierasRepository.findByLinkedUser.mockResolvedValue([entidad({ id: 8, name: "Otra" })]);
 
             await expect(service.vincularUsuario(ENTIDAD, USER, "ana@test.com")).rejects.toMatchObject({
-                code: "ENTIDAD_YA_VINCULADA",
+                code: ErrorCode.ENTITY_ALREADY_LINKED,
                 message: expect.stringContaining("Otra"),
             });
             expect(entidadesFinancierasRepository.vincularUsuario).not.toHaveBeenCalled();

@@ -23,7 +23,7 @@ describe("SettlementService: marcar gastos en la sesión", () => {
         service = new SettlementService({ settlementRepository, gastosService, runInTransaction: (fn) => fn() });
     });
 
-    const ajeno = () => gastosService.assertOwnedAll.mockRejectedValue(customError(ErrorCode.NO_AUTORIZADO));
+    const ajeno = () => gastosService.assertOwnedAll.mockRejectedValue(customError(ErrorCode.NOT_AUTHORIZED));
 
     describe("setItem", () => {
         it("marca un gasto propio", async () => {
@@ -36,7 +36,7 @@ describe("SettlementService: marcar gastos en la sesión", () => {
         it("no marca un gasto ajeno", async () => {
             ajeno();
 
-            await expect(service.setItem(USER, 99, true)).rejects.toMatchObject({ code: "NO_AUTORIZADO", status: 403 });
+            await expect(service.setItem(USER, 99, true)).rejects.toMatchObject({ code: ErrorCode.NOT_AUTHORIZED, status: 403 });
             expect(settlementRepository.upsertItem).not.toHaveBeenCalled();
         });
 
@@ -50,7 +50,7 @@ describe("SettlementService: marcar gastos en la sesión", () => {
         it("exige una sesión abierta", async () => {
             settlementRepository.getOpenSession.mockResolvedValue(null);
 
-            await expect(service.setItem(USER, 10, true)).rejects.toMatchObject({ code: "SETTLEMENT_REQUIRED" });
+            await expect(service.setItem(USER, 10, true)).rejects.toMatchObject({ code: ErrorCode.SETTLEMENT_REQUIRED });
             expect(settlementRepository.upsertItem).not.toHaveBeenCalled();
         });
     });
@@ -66,7 +66,7 @@ describe("SettlementService: marcar gastos en la sesión", () => {
         it("no marca nada si el lote incluye un gasto ajeno", async () => {
             ajeno();
 
-            await expect(service.setItemsBulk(USER, [10, 99], true)).rejects.toMatchObject({ code: "NO_AUTORIZADO" });
+            await expect(service.setItemsBulk(USER, [10, 99], true)).rejects.toMatchObject({ code: ErrorCode.NOT_AUTHORIZED });
             expect(settlementRepository.addItems).not.toHaveBeenCalled();
         });
 
@@ -93,7 +93,7 @@ describe("SettlementService: marcar gastos en la sesión", () => {
         });
 
         it("no guarda un resumen si no hay gastos marcados", async () => {
-            await expect(service.finishSession(USER)).rejects.toMatchObject({ code: "SETTLEMENT_EMPTY", status: 409 });
+            await expect(service.finishSession(USER)).rejects.toMatchObject({ code: ErrorCode.SETTLEMENT_EMPTY, status: 409 });
             expect(settlementRepository.insertSnapshot).not.toHaveBeenCalled();
             expect(settlementRepository.finishSession).not.toHaveBeenCalled();
         });
@@ -102,7 +102,7 @@ describe("SettlementService: marcar gastos en la sesión", () => {
             settlementRepository.getSessionItems.mockResolvedValue([{ purchase_id: 10 }]);
             gastosService.effectSettlementBatch.mockResolvedValue({ kept: [], discarded: [10] });
 
-            await expect(service.finishSession(USER)).rejects.toMatchObject({ code: "SETTLEMENT_EMPTY" });
+            await expect(service.finishSession(USER)).rejects.toMatchObject({ code: ErrorCode.SETTLEMENT_EMPTY });
             expect(settlementRepository.removeItems).toHaveBeenCalledWith(SESSION.id, [10]);
             expect(settlementRepository.insertSnapshot).not.toHaveBeenCalled();
             expect(settlementRepository.finishSession).not.toHaveBeenCalled();
@@ -136,7 +136,7 @@ describe("SettlementService: marcar gastos en la sesión", () => {
         it("exige una sesión abierta", async () => {
             settlementRepository.getOpenSession.mockResolvedValue(null);
 
-            await expect(service.finishSession(USER)).rejects.toMatchObject({ code: "NO_OPEN_SESSION" });
+            await expect(service.finishSession(USER)).rejects.toMatchObject({ code: ErrorCode.NO_OPEN_SESSION });
         });
 
         it("registra en el historial del gasto y de la entidad cada postergación que libera", async () => {
@@ -235,14 +235,14 @@ describe("SettlementService: pagos compartidos en el resumen", () => {
     });
 
     it("no marca un gasto cuyas cuotas ya tienen pagos esperando confirmación", async () => {
-        gastosService.errorDeMarcado.mockResolvedValue(new Map([[10, "GASTO_CUOTAS_CUBIERTAS"]]));
+        gastosService.errorDeMarcado.mockResolvedValue(new Map([[10, ErrorCode.EXPENSE_QUOTAS_COVERED]]));
 
-        await expect(service.setItem(USER, 10, true)).rejects.toMatchObject({ code: "GASTO_CUOTAS_CUBIERTAS" });
+        await expect(service.setItem(USER, 10, true)).rejects.toMatchObject({ code: ErrorCode.EXPENSE_QUOTAS_COVERED });
         expect(settlementRepository.upsertItem).not.toHaveBeenCalled();
     });
 
     it("al marcar un lote deja afuera los que no se pueden marcar", async () => {
-        gastosService.errorDeMarcado.mockResolvedValue(new Map([[10, "GASTO_CUOTAS_CUBIERTAS"]]));
+        gastosService.errorDeMarcado.mockResolvedValue(new Map([[10, ErrorCode.EXPENSE_QUOTAS_COVERED]]));
 
         await service.setItemsBulk(USER, [10, 11], true);
 

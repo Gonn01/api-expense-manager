@@ -11,6 +11,7 @@ import {
     startApi,
     stopApi,
 } from "./support/harness.js";
+import { ErrorCode } from "../../utils/errors.js";
 
 let ana;
 let beto;
@@ -55,7 +56,7 @@ describe("pagos directos", () => {
 
         const response = await ana.post(`/gastos/${gasto}/settle-quota`, { direct: true });
 
-        expect(response).toMatchObject({ status: 409, code: "GASTO_YA_SALDADO" });
+        expect(response).toMatchObject({ status: 409, code: ErrorCode.EXPENSE_ALREADY_PAID });
         expect(await countMovements(gasto, "PAYMENT")).toBe(1);
     });
 
@@ -67,7 +68,7 @@ describe("pagos directos", () => {
         );
 
         expect(responses.filter((r) => r.status === 200)).toHaveLength(1);
-        expect(responses.filter((r) => r.status === 409 && r.code === "GASTO_YA_SALDADO")).toHaveLength(4);
+        expect(responses.filter((r) => r.status === 409 && r.code === ErrorCode.EXPENSE_ALREADY_PAID)).toHaveLength(4);
         expect(await countMovements(gasto, "PAYMENT")).toBe(1);
     });
 
@@ -94,7 +95,7 @@ describe("pagos directos", () => {
     it("un id inválido responde 404 sin error de base", async () => {
         const response = await ana.post("/gastos/abc/settle-quota", { direct: true });
 
-        expect(response).toMatchObject({ status: 404, code: "GASTO_NOT_FOUND" });
+        expect(response).toMatchObject({ status: 404, code: ErrorCode.EXPENSE_NOT_FOUND });
     });
 
     it("revertir una cuota la vuelve a dejar pendiente", async () => {
@@ -238,11 +239,11 @@ describe("gastos pausados", () => {
         expect(pausados.data.counts).toMatchObject({ activos: 0, eliminados: 0, pausados: 1 });
         const detalle = await ana.get(`/gastos/${gasto}`);
         expect(detalle.status).toBe(404);
-        expect(detalle.code).toBe("GASTO_EN_PAUSA");
+        expect(detalle.code).toBe(ErrorCode.EXPENSE_PAUSED);
         expect((await ana.post(`/gastos/${gasto}/settle-quota`, { direct: true })).status).toBe(404);
 
         const restored = await ana.post(`/gastos/${gasto}/restaurar`);
-        expect(restored.code).toBe("GASTO_PAUSADO");
+        expect(restored.code).toBe(ErrorCode.PAUSED_EXPENSE_NOT_RESTORABLE);
 
         const resumed = await ana.post(`/gastos/${gasto}/reanudar`);
         expect(resumed.status).toBe(200);
@@ -359,7 +360,7 @@ describe("baja y restauración de entidades", () => {
         const restored = await ana.put(`/entidades-financieras/${entity}/restaurar`);
 
         expect(restored.status).toBe(404);
-        expect(restored.code).toBe("ENTIDAD_NOT_FOUND");
+        expect(restored.code).toBe(ErrorCode.ENTITY_NOT_FOUND);
         const movimientos = await executeQuery(
             "SELECT id FROM financial_entities_movements WHERE financial_entity_id = $1 AND movement_type = 'ENTITY_RESTORED'",
             [entity],

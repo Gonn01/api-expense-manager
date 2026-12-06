@@ -13,6 +13,7 @@ import {
     startApi,
     stopApi,
 } from "./support/harness.js";
+import { ErrorCode } from "../../utils/errors.js";
 
 const PASSWORD = "secreta123";
 
@@ -47,7 +48,7 @@ describe("eliminar la cuenta", () => {
         const response = await ana.delete("/user", { password: "otra" });
 
         expect(response.status).toBe(400);
-        expect(response.code).toBe("CONTRASENA_INCORRECTA");
+        expect(response.code).toBe(ErrorCode.INCORRECT_PASSWORD);
         expect(await countRows("users WHERE id = $1", [ana.id])).toBe(1);
     });
 

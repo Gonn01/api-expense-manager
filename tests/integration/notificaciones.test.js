@@ -8,6 +8,7 @@ import {
     startApi,
     stopApi,
 } from "./support/harness.js";
+import { ErrorCode } from "../../utils/errors.js";
 
 let ana;
 let beto;
@@ -90,7 +91,7 @@ describe("notificaciones", () => {
 
         const directo = await ana.put(`/gastos/${ownerExpense}`, { name: "Nuevo nombre" });
         expect(directo.status).toBe(409);
-        expect(directo.code).toBe("GASTO_CAMPO_NO_EDITABLE");
+        expect(directo.code).toBe(ErrorCode.EXPENSE_FIELD_NOT_EDITABLE);
 
         const pedido = await ana.post(`/notificaciones/pendientes/gastos/${ownerExpense}/edicion`, {
             name: "Nuevo nombre",
@@ -192,7 +193,7 @@ describe("ofrecer eliminar el gasto que la otra persona eliminó", () => {
         const respuesta = await carla.post(`/notificaciones/${oferta.id}/eliminar-gasto`, { eliminar: true });
 
         expect(respuesta.status).toBe(404);
-        expect(respuesta.code).toBe("NOTIFICACION_NOT_FOUND");
+        expect(respuesta.code).toBe(ErrorCode.NOTIFICATION_NOT_FOUND);
     });
 
     it("al eliminar una entidad ofrece una sola vez eliminar la entidad propia con sus gastos", async () => {

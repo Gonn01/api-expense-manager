@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NotificacionesService } from "../services/notificaciones.service.js";
 import { datosDeNotificacion, debeNotificar } from "../utils/notifications.js";
+import { ErrorCode } from "../utils/errors.js";
 
 vi.mock("../db.js", () => ({ executeQuery: vi.fn(), withTransaction: (fn) => fn() }));
 vi.mock("../utils/logs-custom.js", () => ({ logRed: vi.fn() }));
@@ -44,7 +45,7 @@ describe("NotificacionesService", () => {
     });
 
     it("rechaza un cursor inválido", async () => {
-        await expect(service.listar(5, { before: "abc" })).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+        await expect(service.listar(5, { before: "abc" })).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR });
         expect(notificacionesRepository.listar).not.toHaveBeenCalled();
     });
 
@@ -54,7 +55,7 @@ describe("NotificacionesService", () => {
     });
 
     it("rechaza un id inválido al marcar", async () => {
-        await expect(service.marcarLeida("x", 5)).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+        await expect(service.marcarLeida("x", 5)).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR });
     });
 
     it("marcar todas deja el contador en cero", async () => {
@@ -106,7 +107,7 @@ describe("NotificacionesService.responderEliminacion", () => {
     });
 
     it("si el gasto ya no existe igual registra la respuesta", async () => {
-        gastosService.delete.mockRejectedValue(Object.assign(new Error("x"), { code: "GASTO_NOT_FOUND" }));
+        gastosService.delete.mockRejectedValue(Object.assign(new Error("x"), { code: ErrorCode.EXPENSE_NOT_FOUND }));
 
         await expect(service.responderEliminacion("7", 5, true)).resolves.toBeTruthy();
         expect(notificacionesRepository.guardarRespuestaEliminacion).toHaveBeenCalledWith("7", 5, "DELETED");
@@ -128,7 +129,7 @@ describe("NotificacionesService.responderEliminacion", () => {
         notificacionesRepository.getForUpdate.mockResolvedValue([]);
 
         await expect(service.responderEliminacion("7", 5, true)).rejects.toMatchObject({
-            code: "NOTIFICACION_NOT_FOUND",
+            code: ErrorCode.NOTIFICATION_NOT_FOUND,
         });
     });
 
@@ -138,7 +139,7 @@ describe("NotificacionesService.responderEliminacion", () => {
         ]);
 
         await expect(service.responderEliminacion("7", 5, true)).rejects.toMatchObject({
-            code: "NOTIFICACION_SIN_ACCION",
+            code: ErrorCode.NOTIFICATION_WITHOUT_ACTION,
         });
         expect(gastosService.delete).not.toHaveBeenCalled();
     });
@@ -172,13 +173,13 @@ describe("NotificacionesService.responderEliminacion", () => {
         ]);
 
         await expect(service.responderEliminacion("8", 5, true)).rejects.toMatchObject({
-            code: "NOTIFICACION_SIN_ACCION",
+            code: ErrorCode.NOTIFICATION_WITHOUT_ACTION,
         });
     });
 
     it("exige una respuesta booleana", async () => {
         await expect(service.responderEliminacion("7", 5, "si")).rejects.toMatchObject({
-            code: "VALIDATION_ERROR",
+            code: ErrorCode.VALIDATION_ERROR,
         });
     });
 });

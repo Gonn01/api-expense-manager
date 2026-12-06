@@ -36,11 +36,11 @@ export class EdicionesCompartidasService {
 
     async #assertPausaAplicable(paused, gasto, copia) {
         if (!paused) {
-            if (!isPaused(gasto) || !isPaused(copia)) throw customError(ErrorCode.GASTO_NO_PAUSADO);
+            if (!isPaused(gasto) || !isPaused(copia)) throw customError(ErrorCode.EXPENSE_NOT_PAUSED);
             return;
         }
         if (gasto.status !== ExpenseStatus.ACTIVE || copia.status !== ExpenseStatus.ACTIVE) {
-            throw customError(ErrorCode.GASTO_COMPARTIDO_NO_PAUSABLE);
+            throw customError(ErrorCode.SHARED_EXPENSE_NOT_PAUSABLE);
         }
         await this.pausaGastosService.assertPausable([gasto, copia]);
     }
@@ -51,7 +51,7 @@ export class EdicionesCompartidasService {
     }
 
     #assertAplicable(changes, gasto) {
-        if (gasto.status !== ExpenseStatus.ACTIVE) throw customError(ErrorCode.GASTO_NO_ACTIVO);
+        if (gasto.status !== ExpenseStatus.ACTIVE) throw customError(ErrorCode.EXPENSE_NOT_ACTIVE);
 
         const locks = computeEditLocks(gasto, { ignoreShared: true });
         const fixed = changes.fixed_expense ?? Boolean(gasto.fixed_expense);
@@ -66,7 +66,7 @@ export class EdicionesCompartidasService {
         };
         for (const [field, cambio] of Object.entries(cambiados)) {
             if (cambio && locks[field]) {
-                throw customError(ErrorCode.GASTO_CAMPO_NO_EDITABLE, { message: locks[field], details: { field } });
+                throw customError(ErrorCode.EXPENSE_FIELD_NOT_EDITABLE, { message: locks[field], details: { field } });
             }
         }
 
@@ -112,9 +112,9 @@ export class EdicionesCompartidasService {
     }
 
     async #pendiente(id) {
-        if (!/^\d+$/.test(String(id))) throw customError(ErrorCode.EDICION_NOT_FOUND);
+        if (!/^\d+$/.test(String(id))) throw customError(ErrorCode.EDIT_REQUEST_NOT_FOUND);
         const [request] = await this.edicionesRepository.getById(id);
-        if (!request || request.status !== "PENDING") throw customError(ErrorCode.EDICION_NOT_FOUND);
+        if (!request || request.status !== "PENDING") throw customError(ErrorCode.EDIT_REQUEST_NOT_FOUND);
         return request;
     }
 
@@ -128,7 +128,7 @@ export class EdicionesCompartidasService {
 
     #assertContraparte(userId) {
         return (request) => {
-            if (String(request.counterparty_user_id) !== String(userId)) throw customError(ErrorCode.NO_AUTORIZADO);
+            if (String(request.counterparty_user_id) !== String(userId)) throw customError(ErrorCode.NOT_AUTHORIZED);
         };
     }
 
@@ -144,14 +144,14 @@ export class EdicionesCompartidasService {
     }
 
     async solicitar(gastoId, userId, input = {}) {
-        if (!/^\d+$/.test(String(gastoId))) throw customError(ErrorCode.GASTO_NOT_FOUND);
+        if (!/^\d+$/.test(String(gastoId))) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
         return this.tx(async () => {
             const [owned] = await this.gastosRepository.getByIdsWithOwner([String(gastoId)], userId);
-            if (!owned) throw customError(ErrorCode.GASTO_NOT_FOUND);
-            if (!owned.owned) throw customError(ErrorCode.NO_AUTORIZADO);
+            if (!owned) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
+            if (!owned.owned) throw customError(ErrorCode.NOT_AUTHORIZED);
 
             const [sibling] = await this.gastosRepository.getSharedSibling(gastoId);
-            if (!sibling?.counterparty_user_id) throw customError(ErrorCode.GASTO_COMPARTIDO_NO_ASOCIADO);
+            if (!sibling?.counterparty_user_id) throw customError(ErrorCode.NO_LINKED_SHARED_EXPENSE);
             await this.gastosRepository.lockPurchases([gastoId, sibling.sibling_id]);
 
             const [[gasto], [copia], [existente]] = await Promise.all([
@@ -159,11 +159,11 @@ export class EdicionesCompartidasService {
                 this.gastosRepository.getById(sibling.sibling_id),
                 this.edicionesRepository.getPendingByPurchase(gastoId),
             ]);
-            if (!gasto || !copia) throw customError(ErrorCode.GASTO_NOT_FOUND);
-            if (existente) throw customError(ErrorCode.EDICION_YA_SOLICITADA);
+            if (!gasto || !copia) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
+            if (existente) throw customError(ErrorCode.EDIT_ALREADY_REQUESTED);
 
             const changes = normalizarCambios(input, gasto);
-            if (!Object.keys(changes).length) throw customError(ErrorCode.EDICION_SIN_CAMBIOS);
+            if (!Object.keys(changes).length) throw customError(ErrorCode.EDIT_WITHOUT_CHANGES);
 
             this.#assertAplicable(changes, gasto);
             this.#assertAplicable(changes, copia);
@@ -189,18 +189,18 @@ export class EdicionesCompartidasService {
     }
 
     async solicitarPausa(gastoId, userId, paused) {
-        if (!/^\d+$/.test(String(gastoId))) throw customError(ErrorCode.GASTO_NOT_FOUND);
+        if (!/^\d+$/.test(String(gastoId))) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
         return this.tx(async () => {
             const options = { includePaused: !paused };
             const [owned] = await this.gastosRepository.getByIdsWithOwner([String(gastoId)], userId, options);
-            if (!owned) throw customError(ErrorCode.GASTO_NOT_FOUND);
-            if (!owned.owned) throw customError(ErrorCode.NO_AUTORIZADO);
+            if (!owned) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
+            if (!owned.owned) throw customError(ErrorCode.NOT_AUTHORIZED);
 
             const [sibling] = await this.gastosRepository.getSharedSibling(gastoId, {
                 ...options,
                 includePendingApproval: true,
             });
-            if (!sibling?.counterparty_user_id) throw customError(ErrorCode.GASTO_COMPARTIDO_NO_ASOCIADO);
+            if (!sibling?.counterparty_user_id) throw customError(ErrorCode.NO_LINKED_SHARED_EXPENSE);
             await this.gastosRepository.lockPurchases([gastoId, sibling.sibling_id]);
 
             const [[gasto], [copia], [existente]] = await Promise.all([
@@ -208,8 +208,8 @@ export class EdicionesCompartidasService {
                 this.gastosRepository.getById(sibling.sibling_id, options),
                 this.edicionesRepository.getPendingByPurchase(gastoId),
             ]);
-            if (!gasto || !copia) throw customError(ErrorCode.GASTO_NOT_FOUND);
-            if (existente) throw customError(ErrorCode.EDICION_YA_SOLICITADA);
+            if (!gasto || !copia) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
+            if (existente) throw customError(ErrorCode.EDIT_ALREADY_REQUESTED);
             await this.#assertPausaAplicable(paused, gasto, copia);
 
             const changes = { paused };
@@ -237,7 +237,7 @@ export class EdicionesCompartidasService {
     async #aprobarPausa(request, userId) {
         const { paused } = request.changes;
         const [[gasto], [copia]] = await this.#gastoYCopia(request);
-        if (!gasto || !copia) throw customError(ErrorCode.GASTO_NOT_FOUND);
+        if (!gasto || !copia) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
         await this.#assertPausaAplicable(paused, gasto, copia);
 
         const [resolved, actorName] = await Promise.all([
@@ -267,7 +267,7 @@ export class EdicionesCompartidasService {
             const request = await this.#pendienteBloqueada(id, this.#assertContraparte(userId));
             if (esPausa(request.changes)) return await this.#aprobarPausa(request, userId);
             const [[gasto], [copia]] = await this.#gastoYCopia(request);
-            if (!gasto || !copia) throw customError(ErrorCode.GASTO_NOT_FOUND);
+            if (!gasto || !copia) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
 
             this.#assertAplicable(request.changes, gasto);
             this.#assertAplicable(request.changes, copia);
@@ -318,7 +318,7 @@ export class EdicionesCompartidasService {
     async cancelar(id, userId) {
         return this.tx(async () => {
             const request = await this.#pendienteBloqueada(id, (r) => {
-                if (String(r.requested_by_user_id) !== String(userId)) throw customError(ErrorCode.NO_AUTORIZADO);
+                if (String(r.requested_by_user_id) !== String(userId)) throw customError(ErrorCode.NOT_AUTHORIZED);
             });
             const [[gasto], [copia]] = await this.#gastoYCopia(request);
             const [resolved, actorName] = await Promise.all([
