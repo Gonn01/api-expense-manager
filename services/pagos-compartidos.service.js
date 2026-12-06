@@ -83,7 +83,7 @@ export class PagosCompartidosService {
         return mirror ?? null;
     }
 
-    async #confirmarPendientes(items) {
+    async #confirmarPendientes(items, comment = null) {
         if (!items.length) return;
 
         const pendIds = items.map(({ pend }) => pend.id);
@@ -107,7 +107,7 @@ export class PagosCompartidosService {
                 paymentDate: pend.payment_date,
                 createdByUserId: pend.created_by_user_id,
                 detail: DETALLE_PAGO_CONFIRMADO,
-                comment: pend.comment ?? null,
+                comment: comment ?? pend.comment ?? null,
                 pairedMovementId: pend.id,
             });
         }
@@ -160,15 +160,9 @@ export class PagosCompartidosService {
         });
     }
 
-    async confirmarDesdeCopia(pend, copiaId, userId, comment = null) {
-        const result = await this.#confirmarPendiente(pend, copiaId, [], comment ?? pend.comment ?? null);
-        await this.#notificar(pend.created_by_user_id, PusherEvent.PAGO_CONFIRMADO, pend.purchase_id, userId);
-        return result;
-    }
-
-    async confirmarDesdeCopias(items, userId) {
+    async confirmarDesdeCopias(items, userId, { comment = null } = {}) {
         if (!items.length) return;
-        await this.#confirmarPendientes(items);
+        await this.#confirmarPendientes(items, comment);
         const actorName = await this.#actorName(userId);
         await Promise.all(
             items.map(({ pend }) =>
@@ -258,6 +252,7 @@ export class PagosCompartidosService {
             ),
         );
         return cierres.map(({ estado, confirmedPayments }) => ({
+            purchaseId: estado.purchase_id,
             siblingId: estado.sibling_id,
             counterpartyUserId: estado.counterparty_user_id ?? null,
             confirmedPayments,
@@ -417,16 +412,15 @@ export class PagosCompartidosService {
             if (!reverted.length) throw customError(ErrorCode.REVERSION_NOT_FOUND);
 
             const fecha = new Date();
-            for (const row of reverted) {
-                await this.movementsRepository.createGastoLog(
-                    row.purchase_id,
-                    MovementType.REFUND,
-                    row.amount,
-                    fecha,
-                    null,
-                    "Reversión de pago compartido aceptada",
-                );
-            }
+            await this.movementsRepository.createGastoLogs(
+                reverted.map((row) => ({
+                    gastoId: row.purchase_id,
+                    movementType: MovementType.REFUND,
+                    amount: row.amount,
+                    paymentDate: fecha,
+                    detail: "Reversión de pago compartido aceptada",
+                })),
+            );
 
             await this.#notificar(
                 pago.reversal_requested_by_user_id,

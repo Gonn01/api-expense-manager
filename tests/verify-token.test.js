@@ -2,11 +2,11 @@ import { describe, it, expect, vi } from "vitest";
 import jwt from "jsonwebtoken";
 
 vi.mock("../config/env.js", () => ({ JWT_SECRET: "secreto-de-test" }));
-vi.mock("../utils/logs_custom.js", () => ({ logRed: vi.fn() }));
+vi.mock("../utils/logs-custom.js", () => ({ logRed: vi.fn() }));
 vi.mock("../db.js", () => ({ executeQuery: vi.fn() }));
 
-import { createVerifyToken } from "../middleware/verify_token.js";
-import { logRed } from "../utils/logs_custom.js";
+import { createVerifyToken } from "../middleware/verify-token.js";
+import { logRed } from "../utils/logs-custom.js";
 
 function makeRes() {
     const res = {};

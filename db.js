@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import postgres from "postgres";
 import { DATABASE_SSL, DATABASE_URL } from "./config/env.js";
-import { logRed, logYellow } from "./utils/logs_custom.js";
+import { logRed, logYellow } from "./utils/logs-custom.js";
 
 const connectionString = DATABASE_URL;
 const connection = postgres(connectionString, {

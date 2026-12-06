@@ -1,29 +1,29 @@
 import express from "express";
-import authRoutes from "./auth.route.js";
-import healthRoutes from "./health.route.js";
-import userRoutes from "./user.route.js";
-import entidadesFinancierasRoutes from "./entidades_financieras.route.js";
-import dashboardRoutes from "./dashboard.route.js"
+import authRoutes from "./auth.routes.js";
+import healthRoutes from "./health.routes.js";
+import userRoutes from "./user.routes.js";
+import entidadesFinancierasRoutes from "./entidades-financieras.routes.js";
+import dashboardRoutes from "./dashboard.routes.js";
 import gastosRoutes from "./gastos.routes.js";
-import categoriasRoutes from "./categorias.route.js";
+import categoriasRoutes from "./categorias.routes.js";
 import compartidosRoutes from "./compartidos.routes.js";
 import notificacionesRoutes from "./notificaciones.routes.js";
 import settlementRoutes from "./settlement.routes.js";
-import { verifyToken } from "../middleware/verify_token.js";
+import { makeVerifyToken } from "../factories/verify-token.factory.js";
 
 const router = express.Router();
 
 router.use("/health", healthRoutes);
 router.use("/auth", authRoutes);
-router.use(verifyToken);
+router.use(makeVerifyToken());
 router.use("/user", userRoutes);
 router.use("/entidades-financieras", entidadesFinancierasRoutes);
-router.use("/dashboard", dashboardRoutes)
-router.use('/gastos', gastosRoutes);
-router.use('/categorias', categoriasRoutes);
-router.use('/notificaciones/pendientes', compartidosRoutes);
-router.use('/notificaciones', notificacionesRoutes);
-router.use('/settlement', settlementRoutes);
+router.use("/dashboard", dashboardRoutes);
+router.use("/gastos", gastosRoutes);
+router.use("/categorias", categoriasRoutes);
+router.use("/notificaciones/pendientes", compartidosRoutes);
+router.use("/notificaciones", notificacionesRoutes);
+router.use("/settlement", settlementRoutes);
 
 export default router;
 

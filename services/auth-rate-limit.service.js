@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { customError, ErrorCode } from "../utils/errors.js";
-import { logRed } from "../utils/logs_custom.js";
+import { logRed } from "../utils/logs-custom.js";
 
 const PURGE_PROBABILITY = 0.01;
 const PURGE_AFTER_SECONDS = 24 * 60 * 60;

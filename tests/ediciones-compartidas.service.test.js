@@ -3,9 +3,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("../utils/pusher.js", () => ({ triggerCompartidos: vi.fn() }));
 vi.mock("../db.js", () => ({ withTransaction: (fn) => fn(), bestEffort: (fn) => fn() }));
 
-const { EdicionesCompartidasService, normalizarCambios } = await import(
+const { EdicionesCompartidasService } = await import(
     "../services/ediciones-compartidas.service.js"
 );
+const { normalizarCambios } = await import("../utils/ediciones-compartidas.js");
+const { PausaGastosService } = await import("../services/pausa-gastos.service.js");
 const { triggerCompartidos } = await import("../utils/pusher.js");
 const { PusherEvent } = await import("../utils/enums.js");
 
@@ -63,6 +65,7 @@ describe("EdicionesCompartidasService", () => {
             edicionesRepository,
             gastosRepository,
             movementsRepository,
+            pausaGastosService: new PausaGastosService({ gastosRepository, movementsRepository }),
             runInTransaction: (fn) => fn(),
         });
     });
@@ -208,7 +211,7 @@ describe("EdicionesCompartidasService", () => {
             gastosRepository.pause = vi.fn(async (id) => [{ id }]);
             gastosRepository.resume = vi.fn(async (id) => [{ id }]);
             movementsRepository.getPendingReversalIds = vi.fn(async () => []);
-            service.settlementRepository = { removeFromOpenSessions: vi.fn(async () => []) };
+            service.pausaGastosService.settlementRepository = { removeFromOpenSessions: vi.fn(async () => []) };
         });
 
         it("pedir la pausa no pausa nada y avisa a la otra persona", async () => {
@@ -258,8 +261,8 @@ describe("EdicionesCompartidasService", () => {
             expect(gastosRepository.pause).toHaveBeenCalledWith(10);
             expect(gastosRepository.pause).toHaveBeenCalledWith(20);
             expect(gastosRepository.update).not.toHaveBeenCalled();
-            expect(service.settlementRepository.removeFromOpenSessions).toHaveBeenCalledWith([10]);
-            expect(service.settlementRepository.removeFromOpenSessions).toHaveBeenCalledWith([20]);
+            expect(service.pausaGastosService.settlementRepository.removeFromOpenSessions).toHaveBeenCalledWith([10]);
+            expect(service.pausaGastosService.settlementRepository.removeFromOpenSessions).toHaveBeenCalledWith([20]);
             expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(10, "UNPOSTPONED", null, null, RECEPTOR);
             expect(edicionesRepository.resolve).toHaveBeenCalledWith(5, "APPROVED", RECEPTOR);
             expect(triggerCompartidos).toHaveBeenCalledWith(

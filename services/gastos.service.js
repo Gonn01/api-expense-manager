@@ -2,14 +2,13 @@ import {
     MovementType,
     ExpenseStatus,
     ExpenseType,
-    normalizeCurrency,
     PusherEvent,
     oppositeExpenseType,
 } from "../utils/enums.js";
 import { triggerCompartidos } from "../utils/pusher.js";
 import { customError, ErrorCode } from "../utils/errors.js";
 import { computeEditLocks } from "../utils/gasto-edit-locks.js";
-import { logRed } from "../utils/logs_custom.js";
+import { logRed } from "../utils/logs-custom.js";
 import { withTransaction, bestEffort } from "../db.js";
 import {
     compareHistory,
@@ -19,76 +18,16 @@ import {
     withPaymentNumbers,
 } from "../utils/movement-history.js";
 import { pageSize, takePage } from "../utils/pagination.js";
-import { aplicarPausa, assertPausable, isPaused } from "./pausa-gastos.js";
+import { isPaused } from "../utils/gasto-pausa.js";
+import {
+    invalidField,
+    parseAmount,
+    parseCurrency,
+    parsePaymentComment,
+    parsePaymentQuotas,
+    parseQuotas,
+} from "../utils/gasto-input.js";
 
-export const MAX_INSTALLMENTS = 360;
-export const MAX_PAYMENT_COMMENT_LENGTH = 200;
-const MAX_INSTALLMENTS_MESSAGE = `El máximo es de ${MAX_INSTALLMENTS} cuotas.`;
-
-const invalidField = (field, message) =>
-    customError(ErrorCode.VALIDATION_ERROR, { message, details: { field } });
-
-export const parsePaymentComment = (value) => {
-    if (value === undefined || value === null) return null;
-    if (typeof value !== "string") {
-        throw invalidField("comment", "El comentario debe ser un texto.");
-    }
-    const comment = value.trim();
-    if (!comment) return null;
-    if (comment.length > MAX_PAYMENT_COMMENT_LENGTH) {
-        throw invalidField(
-            "comment",
-            `El comentario puede tener como máximo ${MAX_PAYMENT_COMMENT_LENGTH} caracteres.`,
-        );
-    }
-    return comment;
-};
-
-export const parsePaymentQuotas = (value) => {
-    if (value === undefined || value === null) return 1;
-    const quotas = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
-    if (!Number.isInteger(quotas) || quotas < 1 || quotas > MAX_INSTALLMENTS) {
-        throw invalidField("quotas", `La cantidad de cuotas a pagar debe ser un entero entre 1 y ${MAX_INSTALLMENTS}.`);
-    }
-    return quotas;
-};
-
-const toStrictNumber = (value) => {
-    if (typeof value === "number") return value;
-    if (typeof value === "string" && value.trim() !== "") return Number(value);
-    return Number.NaN;
-};
-
-const parseAmount = (value) => {
-    const amount = toStrictNumber(value);
-    if (!Number.isFinite(amount) || amount <= 0) {
-        throw invalidField("amount", "El monto debe ser un número mayor a 0.");
-    }
-    return amount;
-};
-
-const parseCurrency = (value) => {
-    const currency = normalizeCurrency(value);
-    if (!currency) throw invalidField("currency_type", "La moneda es inválida.");
-    return currency;
-};
-
-const parseQuotas = (value, fixedExpense) => {
-    const quotas = toStrictNumber(value);
-    const minimum = fixedExpense ? 0 : 1;
-    if (!Number.isInteger(quotas) || quotas < minimum) {
-        throw invalidField(
-            "number_of_quotas",
-            fixedExpense
-                ? "La cantidad de cuotas no puede ser negativa."
-                : "La cantidad de cuotas debe ser un entero de 1 o más.",
-        );
-    }
-    if (!fixedExpense && quotas > MAX_INSTALLMENTS) {
-        throw invalidField("number_of_quotas", MAX_INSTALLMENTS_MESSAGE);
-    }
-    return quotas;
-};
 const ESTADOS_SIN_ACEPTAR = new Set([ExpenseStatus.REJECTED]);
 
 export class GastosService {
@@ -101,8 +40,10 @@ export class GastosService {
         pagosCompartidosService,
         edicionesRepository,
         edicionesCompartidasService,
+        pausaGastosService,
         runInTransaction = withTransaction,
     }) {
+        this.pausaGastosService = pausaGastosService;
         this.edicionesRepository = edicionesRepository;
         this.edicionesCompartidasService = edicionesCompartidasService;
         this.gastosRepository = gastosRepository;
@@ -692,20 +633,13 @@ export class GastosService {
             await this.gastosRepository.lockPurchases([id]);
             const [gasto] = await this.gastosRepository.getById(id);
             if (!gasto) throw customError(ErrorCode.GASTO_NOT_FOUND);
-            await assertPausable([gasto], this.movementsRepository);
+            await this.pausaGastosService.assertPausable([gasto]);
 
-            const row = await aplicarPausa(this.#pausaDeps(), gasto, { paused: true, userId });
+            const row = await this.pausaGastosService.aplicar(gasto, { paused: true, userId });
             return { id: row.id, requested: false };
         });
     }
 
-    #pausaDeps() {
-        return {
-            gastosRepository: this.gastosRepository,
-            movementsRepository: this.movementsRepository,
-            settlementRepository: this.settlementRepository,
-        };
-    }
 
     async reanudar(id, userId) {
         return this.tx(async () => {
@@ -722,7 +656,7 @@ export class GastosService {
             }
 
             await this.gastosRepository.lockPurchases([id]);
-            await aplicarPausa(this.#pausaDeps(), gasto, { paused: false, userId });
+            await this.pausaGastosService.aplicar(gasto, { paused: false, userId });
 
             return { ...(await this.getById(id, userId)), requested: false };
         });
@@ -1004,7 +938,7 @@ export class GastosService {
             return rows;
         });
 
-        for (const log of entidadLogs) await this.#logEntidad(...log);
+        await Promise.all(entidadLogs.map((log) => this.#logEntidad(...log)));
         return created;
     }
 
@@ -1098,10 +1032,7 @@ export class GastosService {
                 return await this.#detalle(purchase_id, userId, { siblings });
             }
 
-            const ahora = Date.now();
-            for (let i = 0; i < cantidad; i++) {
-                await this.#registrarPagoOPendiente(rows[0], userId, new Date(ahora + i), siblings, comentario);
-            }
+            await this.#registrarPagos(rows[0], userId, cantidad, siblings, comentario);
             await Promise.all([
                 this.gastosRepository.clearFavoriteIfFinalized(purchase_id),
                 session ? this.settlementRepository.removeItem(session.id, purchase_id) : null,
@@ -1238,7 +1169,9 @@ export class GastosService {
         return sibling?.sibling_status === ExpenseStatus.PENDING_APPROVAL;
     }
 
-    async #registrarPagoOPendiente(gasto, userId, paymentDate, knownSiblings, comment = null) {
+    async #registrarPagos(gasto, userId, cantidad, knownSiblings, comment = null) {
+        const desde = Date.now();
+        const fechas = Array.from({ length: cantidad }, (_, i) => new Date(desde + i));
         const [sibling] =
             knownSiblings ??
             (await this.gastosRepository.getSharedSibling(gasto.id, { includePendingApproval: true }));
@@ -1248,38 +1181,51 @@ export class GastosService {
             sibling.counterparty_user_id &&
             String(sibling.counterparty_user_id) !== String(userId);
 
-        if (esCompartido) {
-            if (this.pagosCompartidosService) {
-                const pendientes = await this.movementsRepository.getPendingPaymentsByPurchases([sibling.sibling_id]);
-                const pendDelOtro = pendientes.find((p) => String(p.created_by_user_id) !== String(userId));
-                if (pendDelOtro) {
-                    await this.pagosCompartidosService.confirmarDesdeCopia(pendDelOtro, gasto.id, userId, comment);
-                    return { pending: false, confirmed: true };
-                }
-            }
+        const pagos = (fechasDePago, movementType, createdByUserId) =>
+            fechasDePago.map((paymentDate) => ({
+                gastoId: gasto.id,
+                movementType,
+                amount: gasto.amount_per_quota,
+                paymentDate,
+                createdByUserId,
+                comment,
+            }));
 
-            if (this.#cuotasCubiertas(gasto)) return { pending: true, skipped: true };
+        if (!esCompartido) {
+            await this.movementsRepository.createGastoLogs(pagos(fechas, MovementType.PAYMENT, null));
+            return;
+        }
 
-            const [, actorName] = await Promise.all([
-                this.movementsRepository.createGastoLog(
-                    gasto.id, MovementType.PENDING_PAYMENT, gasto.amount_per_quota, paymentDate, userId, null, comment,
-                ),
-                this.#nombreDe(userId),
-            ]);
-            if (!this.#esperaAprobacion(sibling)) {
-                await triggerCompartidos(sibling.counterparty_user_id, PusherEvent.PAGO_PENDIENTE, {
+        let restantes = fechas;
+        if (this.pagosCompartidosService) {
+            const pendientes = await this.movementsRepository.getPendingPaymentsByPurchases([sibling.sibling_id]);
+            const delOtro = pendientes
+                .filter((p) => String(p.created_by_user_id) !== String(userId))
+                .slice(0, cantidad);
+            await this.pagosCompartidosService.confirmarDesdeCopias(
+                delOtro.map((pend) => ({ pend, copiaId: gasto.id })),
+                userId,
+                { comment },
+            );
+            restantes = fechas.slice(delOtro.length);
+        }
+
+        if (!restantes.length || this.#cuotasCubiertas(gasto)) return;
+
+        const [, actorName] = await Promise.all([
+            this.movementsRepository.createGastoLogs(pagos(restantes, MovementType.PENDING_PAYMENT, userId)),
+            this.#nombreDe(userId),
+        ]);
+        if (this.#esperaAprobacion(sibling)) return;
+        await Promise.all(
+            restantes.map(() =>
+                triggerCompartidos(sibling.counterparty_user_id, PusherEvent.PAGO_PENDIENTE, {
                     purchaseId: gasto.id,
                     copyId: sibling.sibling_id,
                     actorName,
-                });
-            }
-            return { pending: true };
-        }
-
-        await this.movementsRepository.createGastoLog(
-            gasto.id, MovementType.PAYMENT, gasto.amount_per_quota, paymentDate, null, null, comment,
+                }),
+            ),
         );
-        return { pending: false };
     }
 
     #ultimoPago(movements) {

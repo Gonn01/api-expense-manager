@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../db.js", () => ({ withTransaction: (fn) => fn(), bestEffort: (fn) => fn() }));
-vi.mock("../utils/logs_custom.js", () => ({ logRed: vi.fn() }));
+vi.mock("../utils/logs-custom.js", () => ({ logRed: vi.fn() }));
 vi.mock("../utils/pusher.js", () => ({ triggerCompartidos: vi.fn() }));
 
 const { EntidadesFinancierasService } = await import("../services/entidades-financieras.service.js");

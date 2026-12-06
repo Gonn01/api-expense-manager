@@ -72,6 +72,22 @@ export class MovementsRepository {
         );
     }
 
+    async createEntidadLogs(logs) {
+        if (!logs.length) return [];
+        const values = [];
+        const rows = logs.map((log, i) => {
+            const b = i * 3;
+            values.push(log.entidadId, log.movementType, log.detail ?? null);
+            return `(NOW(), $${b + 1}, $${b + 2}, $${b + 3})`;
+        });
+        return await executeQuery(
+            `INSERT INTO financial_entities_movements (created_at, financial_entity_id, movement_type, detail)
+             VALUES ${rows.join(", ")}
+             RETURNING *`,
+            values
+        );
+    }
+
     async createGastoLog(gastoId, movementType, amount = null, paymentDate = null, createdByUserId = null, detail = null, comment = null) {
         return await executeQuery(
             `INSERT INTO purchases_movements (created_at, purchase_id, movement_type, amount, payment_date, created_by_user_id, detail, comment)

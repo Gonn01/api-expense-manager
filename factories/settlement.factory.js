@@ -3,6 +3,7 @@ import { SettlementRepository } from "../repositories/settlement.repository.js";
 import { SettlementService } from "../services/settlement.service.js";
 import { GastosService } from "../services/gastos.service.js";
 import { PagosCompartidosService } from "../services/pagos-compartidos.service.js";
+import { PausaGastosService } from "../services/pausa-gastos.service.js";
 import { EdicionesCompartidasRepository } from "../repositories/ediciones-compartidas.repository.js";
 import { GastosRepository } from "../repositories/gastos.repository.js";
 import { MovementsRepository } from "../repositories/movements.repository.js";
@@ -28,6 +29,7 @@ export function makeSettlementController() {
         categoriasRepository: new CategoriasRepository(),
         settlementRepository,
         pagosCompartidosService,
+        pausaGastosService: new PausaGastosService({ gastosRepository, movementsRepository, settlementRepository }),
     });
 
     const settlementService = new SettlementService({ settlementRepository, gastosService, movementsRepository });

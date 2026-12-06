@@ -1,5 +1,5 @@
-import { executeQuery } from '../db.js';
-import { USER_PUBLIC_COLUMNS, USER_SESSION_COLUMNS } from './user-columns.js';
+import { executeQuery } from "../db.js";
+import { USER_PUBLIC_COLUMNS, USER_SESSION_COLUMNS } from "./user-columns.js";
 
 export class AuthRepository {
     async findUserByEmail(email) {

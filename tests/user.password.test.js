@@ -14,6 +14,10 @@ vi.mock("../config/env.js", () => ({
     FIREBASE_WEB_API_KEY: undefined,
     FIREBASE_CLIENT_EMAIL: undefined,
     FIREBASE_PRIVATE_KEY: undefined,
+    PUSHER_APP_ID: undefined,
+    PUSHER_KEY: undefined,
+    PUSHER_SECRET: undefined,
+    PUSHER_CLUSTER: undefined,
 }));
 vi.mock("../utils/pusher.js", () => ({
     userChannel: (userId) => `private-notificaciones-${userId}`,

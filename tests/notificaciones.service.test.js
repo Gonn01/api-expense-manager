@@ -3,7 +3,7 @@ import { NotificacionesService } from "../services/notificaciones.service.js";
 import { datosDeNotificacion, debeNotificar } from "../utils/notifications.js";
 
 vi.mock("../db.js", () => ({ executeQuery: vi.fn(), withTransaction: (fn) => fn() }));
-vi.mock("../utils/logs_custom.js", () => ({ logRed: vi.fn() }));
+vi.mock("../utils/logs-custom.js", () => ({ logRed: vi.fn() }));
 vi.mock("../utils/pusher.js", () => ({ triggerCompartidos: vi.fn() }));
 
 describe("NotificacionesService", () => {

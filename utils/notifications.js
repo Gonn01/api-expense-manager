@@ -1,7 +1,6 @@
 import { PusherEvent } from "./enums.js";
-import { logRed } from "./logs_custom.js";
+import { logRed } from "./logs-custom.js";
 import { isOwnPushAction } from "./push-messages.js";
-import { NotificacionesRepository } from "../repositories/notificaciones.repository.js";
 
 const EVENTOS_NOTIFICABLES = new Set(Object.values(PusherEvent));
 const CAMPOS_GUARDADOS = [
@@ -16,8 +15,6 @@ const CAMPOS_GUARDADOS = [
     "entityName",
 ];
 
-const repository = new NotificacionesRepository();
-
 export const debeNotificar = (userId, event, data = {}) =>
     userId != null && EVENTOS_NOTIFICABLES.has(event) && !isOwnPushAction(userId, data);
 
@@ -29,7 +26,7 @@ export const datosDeNotificacion = (data = {}) =>
         ]),
     );
 
-async function completarDatos(userId, event, data) {
+async function completarDatos(repository, userId, event, data) {
     const esNuevo = event === PusherEvent.COMPARTIDO_NUEVO;
     const gastoId = data.gastoId ?? data.purchaseId;
     if (gastoId == null) return data;
@@ -44,14 +41,15 @@ async function completarDatos(userId, event, data) {
     };
 }
 
-export async function registrarNotificacion(userId, event, data = {}) {
-    if (!debeNotificar(userId, event, data)) return null;
-    try {
-        const completos = await completarDatos(userId, event, data);
-        const [row] = await repository.create(userId, event, datosDeNotificacion(completos));
-        return row ?? null;
-    } catch (err) {
-        logRed(`[notificaciones] no se pudo guardar ${event}: ${err.message}`);
-        return null;
-    }
-}
+export const createNotificationRecorder = (repository) =>
+    async function registrarNotificacion(userId, event, data = {}) {
+        if (!debeNotificar(userId, event, data)) return null;
+        try {
+            const completos = await completarDatos(repository, userId, event, data);
+            const [row] = await repository.create(userId, event, datosDeNotificacion(completos));
+            return row ?? null;
+        } catch (err) {
+            logRed(`[notificaciones] no se pudo guardar ${event}: ${err.message}`);
+            return null;
+        }
+    };

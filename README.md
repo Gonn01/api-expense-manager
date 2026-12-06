@@ -137,7 +137,6 @@ repositories/<recurso>.repository.js SQL plano con executeQuery (db.js)
 | [pusher](https://github.com/pusher/pusher-http-node) | Publicación de eventos en tiempo real |
 | [cors](https://github.com/expressjs/cors) | Política de CORS |
 | [dotenv](https://github.com/motdotla/dotenv) | Carga del `.env` |
-| [dayjs](https://day.js.org) | Fechas |
 | [Vitest](https://vitest.dev) | Tests unitarios y cobertura |
 
 ## Autores

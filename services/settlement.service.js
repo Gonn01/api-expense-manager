@@ -2,7 +2,7 @@ import { customError, ErrorCode } from "../utils/errors.js";
 import { MovementType } from "../utils/enums.js";
 import { withTransaction, bestEffort } from "../db.js";
 import { pageSize, takePage } from "../utils/pagination.js";
-import { logRed } from "../utils/logs_custom.js";
+import { logRed } from "../utils/logs-custom.js";
 
 const ESTADOS_CONFIRMADOS = new Set(["aprobado", "pagado", "reversion_pendiente"]);
 const UNIQUE_VIOLATION = "23505";

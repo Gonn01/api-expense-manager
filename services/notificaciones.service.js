@@ -1,9 +1,7 @@
 import { customError, ErrorCode } from "../utils/errors.js";
-import { PusherEvent } from "../utils/enums.js";
+import { DeleteAnswer, PusherEvent } from "../utils/enums.js";
 import { withTransaction } from "../db.js";
 import { triggerCompartidos } from "../utils/pusher.js";
-
-export const DeleteAnswer = Object.freeze({ DELETED: "DELETED", KEPT: "KEPT" });
 
 const LIMITE_POR_DEFECTO = 30;
 const LIMITE_MAXIMO = 100;

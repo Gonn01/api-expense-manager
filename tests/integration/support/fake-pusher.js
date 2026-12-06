@@ -1,5 +1,7 @@
 import { afterCommit } from "../../../db.js";
-import { registrarNotificacion } from "../../../utils/notifications.js";
+import { makeNotificationRecorder } from "../../../factories/notification-delivery.factory.js";
+
+const registrarNotificacion = makeNotificationRecorder();
 
 export const sentEvents = [];
 

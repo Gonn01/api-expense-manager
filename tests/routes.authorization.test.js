@@ -16,6 +16,10 @@ vi.mock("../config/env.js", () => ({
     FIREBASE_WEB_API_KEY: undefined,
     FIREBASE_CLIENT_EMAIL: undefined,
     FIREBASE_PRIVATE_KEY: undefined,
+    PUSHER_APP_ID: undefined,
+    PUSHER_KEY: undefined,
+    PUSHER_SECRET: undefined,
+    PUSHER_CLUSTER: undefined,
 }));
 vi.mock("../db.js", () => ({
     executeQuery,
@@ -29,7 +33,7 @@ vi.mock("../utils/pusher.js", () => ({
     userChannel: (userId) => `private-notificaciones-${userId}`,
     authorizePusherChannel: vi.fn(),
 }));
-vi.mock("../utils/logs_custom.js", () => ({
+vi.mock("../utils/logs-custom.js", () => ({
     logBlue: vi.fn(),
     logGray: vi.fn(),
     logRed: vi.fn(),

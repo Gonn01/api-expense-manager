@@ -1,18 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { trigger, registrarNotificacion, sendPush } = vi.hoisted(() => {
-    Object.assign(process.env, {
-        PUSHER_APP_ID: "1",
-        PUSHER_KEY: "clave",
-        PUSHER_SECRET: "secreto",
-        PUSHER_CLUSTER: "sa1",
-    });
-    return {
-        trigger: vi.fn(),
-        registrarNotificacion: vi.fn(),
-        sendPush: vi.fn(),
-    };
-});
+const { trigger, registrarNotificacion, sendPush, env } = vi.hoisted(() => ({
+    trigger: vi.fn(),
+    registrarNotificacion: vi.fn(),
+    sendPush: vi.fn(),
+    env: { PUSHER_APP_ID: "1", PUSHER_KEY: "clave", PUSHER_SECRET: "secreto", PUSHER_CLUSTER: "sa1" },
+}));
 
 vi.mock("pusher", () => ({
     default: class {
@@ -20,8 +13,24 @@ vi.mock("pusher", () => ({
     },
 }));
 vi.mock("../db.js", () => ({ afterCommit: (fn) => fn() }));
-vi.mock("../utils/notifications.js", () => ({ registrarNotificacion }));
-vi.mock("../utils/push-notifications.js", () => ({ sendPush }));
+vi.mock("../config/env.js", () => ({
+    get PUSHER_APP_ID() {
+        return env.PUSHER_APP_ID;
+    },
+    get PUSHER_KEY() {
+        return env.PUSHER_KEY;
+    },
+    get PUSHER_SECRET() {
+        return env.PUSHER_SECRET;
+    },
+    get PUSHER_CLUSTER() {
+        return env.PUSHER_CLUSTER;
+    },
+}));
+vi.mock("../factories/notification-delivery.factory.js", () => ({
+    makeNotificationRecorder: () => registrarNotificacion,
+    makePushSender: () => sendPush,
+}));
 
 const { triggerCompartidos } = await import("../utils/pusher.js");
 
@@ -59,12 +68,12 @@ describe("triggerCompartidos", () => {
     });
 
     it("sin credenciales guarda la notificación pero no publica", async () => {
-        const appId = process.env.PUSHER_APP_ID;
-        process.env.PUSHER_APP_ID = "";
+        const appId = env.PUSHER_APP_ID;
+        env.PUSHER_APP_ID = "";
 
         await triggerCompartidos(7, "compartido.aprobado", DATA);
 
-        process.env.PUSHER_APP_ID = appId;
+        env.PUSHER_APP_ID = appId;
         expect(trigger).not.toHaveBeenCalled();
         expect(registrarNotificacion).toHaveBeenCalledOnce();
     });

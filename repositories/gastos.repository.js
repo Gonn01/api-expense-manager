@@ -1,6 +1,5 @@
 import { executeQuery } from "../db.js";
 import { Currency, ExpenseType, ExpenseStatus, EntityExpenseState } from "../utils/enums.js";
-import { logGreen, logRed } from "../utils/logs_custom.js";
 
 const CALCULATED_FIELDS = `
   (SELECT COUNT(*) FROM purchases_movements WHERE purchase_id = p.id AND movement_type = 'PAYMENT')::int AS payed_quotas,
@@ -12,89 +11,6 @@ const CALCULATED_FIELDS = `
        THEN (SELECT MAX(payment_date) FROM purchases_movements WHERE purchase_id = p.id AND movement_type = 'PAYMENT')
        ELSE NULL END AS finalization_date
 `;
-
-export async function ensureGastosSchema() {
-  const steps = [
-    ["purchases_movements.created_by_user_id", `
-      ALTER TABLE purchases_movements ADD COLUMN IF NOT EXISTS created_by_user_id INTEGER
-    `],
-    ["purchases_movements.detail", `
-      ALTER TABLE purchases_movements ADD COLUMN IF NOT EXISTS detail TEXT
-    `],
-    ["purchases.is_postponed", `
-      ALTER TABLE purchases ADD COLUMN IF NOT EXISTS is_postponed BOOLEAN NOT NULL DEFAULT false
-    `],
-    ["purchases.is_paused", `
-      ALTER TABLE purchases ADD COLUMN IF NOT EXISTS is_paused BOOLEAN NOT NULL DEFAULT false
-    `],
-    ["purchases.is_favorite", `
-      ALTER TABLE purchases ADD COLUMN IF NOT EXISTS is_favorite BOOLEAN NOT NULL DEFAULT false
-    `],
-    ["financial_entities.is_favorite", `
-      ALTER TABLE financial_entities ADD COLUMN IF NOT EXISTS is_favorite BOOLEAN NOT NULL DEFAULT false
-    `],
-    ["idx purchases(financial_entity_id, status)", `
-      CREATE INDEX IF NOT EXISTS purchases_entity_status_idx
-        ON purchases (financial_entity_id, status) WHERE deleted = false
-    `],
-    ["idx purchases_movements(purchase_id, movement_type)", `
-      CREATE INDEX IF NOT EXISTS purchases_movements_purchase_type_idx
-        ON purchases_movements (purchase_id, movement_type)
-    `],
-  ];
-
-  for (const [name, sql] of steps) {
-    try {
-      await executeQuery(sql);
-    } catch (err) {
-      logRed(`[gastos schema] falló "${name}": ${err.message}`);
-      throw err;
-    }
-  }
-
-  for (const value of ["PENDING_PAYMENT", "EDITED", "RESTORE", "DELETE", "PAUSED", "RESUMED"]) {
-    try {
-      await ensureMovementTypeValue(value);
-    } catch (err) {
-      logRed(`[gastos schema] falló "movement_type += ${value}": ${err.message}`);
-      throw err;
-    }
-  }
-
-  logGreen("[gastos schema] OK");
-}
-
-async function ensureMovementTypeValue(value) {
-  const typeRows = await executeQuery(`
-    SELECT t.typname, t.typtype
-    FROM pg_attribute a
-    JOIN pg_class c ON c.oid = a.attrelid
-    JOIN pg_type  t ON t.oid = a.atttypid
-    WHERE c.relname = 'purchases_movements'
-      AND a.attname = 'movement_type'
-      AND a.attnum > 0
-      AND NOT a.attisdropped
-    LIMIT 1
-  `);
-
-  const meta = typeRows[0];
-  if (!meta || meta.typtype !== "e") return;
-
-  const exists = await executeQuery(
-    `
-    SELECT 1
-    FROM pg_enum e
-    JOIN pg_type t ON t.oid = e.enumtypid
-    WHERE t.typname = $1 AND e.enumlabel = $2
-    LIMIT 1
-  `,
-    [meta.typname, value]
-  );
-
-  if (exists.length) return;
-
-  await executeQuery(`ALTER TYPE "${meta.typname}" ADD VALUE '${value}'`);
-}
 
 const ENTITY_EXPENSE_STATE_SQL = `(CASE
   WHEN p.deleted = true AND p.is_paused = true THEN 'pausados'
@@ -377,19 +293,24 @@ export class GastosRepository {
     );
   }
 
-  async getIdsByEntidad(entidadId) {
+  async getIdsByEntidades(entidadIds) {
+    if (!entidadIds.length) return [];
+    const placeholders = entidadIds.map((_, i) => `$${i + 1}`).join(", ");
     return await executeQuery(
-      `SELECT id FROM purchases WHERE financial_entity_id = $1 AND deleted = false`,
-      [entidadId]
+      `SELECT id, financial_entity_id FROM purchases
+       WHERE financial_entity_id IN (${placeholders}) AND deleted = false`,
+      entidadIds
     );
   }
 
-  async deleteByEntidad(entidadId) {
+  async deleteByEntidades(entidadIds) {
+    if (!entidadIds.length) return [];
+    const placeholders = entidadIds.map((_, i) => `$${i + 1}`).join(", ");
     return await executeQuery(
       `UPDATE purchases SET deleted = true, deleted_with_entity = true
-       WHERE financial_entity_id = $1 AND deleted = false
+       WHERE financial_entity_id IN (${placeholders}) AND deleted = false
        RETURNING id`,
-      [entidadId]
+      entidadIds
     );
   }
 

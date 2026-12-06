@@ -135,7 +135,7 @@ describe("CompartidosService.rechazar", () => {
         movementsRepository = {
             createGastoLogs: vi.fn(),
             getPendingPaymentsByPurchases: vi.fn(async () => []),
-            closePendingPayment: vi.fn(async (id, type) => [{ id, movement_type: type }]),
+            closePendingPayments: vi.fn(async (ids, type) => ids.map((id) => ({ id, movement_type: type }))),
         };
         service = new CompartidosService({
             gastosRepository,
@@ -151,8 +151,7 @@ describe("CompartidosService.rechazar", () => {
         await service.rechazar(GASTO.id, RECEPTOR);
 
         expect(movementsRepository.getPendingPaymentsByPurchases).toHaveBeenCalledWith([GASTO.shared_from_id]);
-        expect(movementsRepository.closePendingPayment).toHaveBeenCalledWith(501, "PAYMENT_REJECTED");
-        expect(movementsRepository.closePendingPayment).toHaveBeenCalledWith(502, "PAYMENT_REJECTED");
+        expect(movementsRepository.closePendingPayments).toHaveBeenCalledWith([501, 502], "PAYMENT_REJECTED");
     });
 
     it("rechaza las dos copias y le avisa al emisor quién rechazó qué gasto", async () => {

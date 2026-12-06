@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("../utils/pusher.js", () => ({ triggerCompartidos: vi.fn() }));
 
 import { GastosService } from "../services/gastos.service.js";
+import { PausaGastosService } from "../services/pausa-gastos.service.js";
 import { triggerCompartidos } from "../utils/pusher.js";
 
 const OWNER = 1;
@@ -37,6 +38,8 @@ describe("GastosService", () => {
     let settlementRepository;
     let service;
     let gasto;
+
+    const loggedMovements = () => movementsRepository.createGastoLogs.mock.calls.flatMap(([logs]) => logs);
 
     beforeEach(() => {
         gasto = makeGasto();
@@ -120,6 +123,7 @@ describe("GastosService", () => {
             entidadesFinancierasRepository,
             categoriasRepository,
             settlementRepository,
+            pausaGastosService: new PausaGastosService({ gastosRepository, movementsRepository, settlementRepository }),
             runInTransaction: (fn) => fn(),
         });
     });
@@ -326,12 +330,10 @@ describe("GastosService", () => {
             await service.settleQuota(10, OWNER, { direct: true });
 
             expect(gastosRepository.getSharedSibling).toHaveBeenCalledWith(10, { includePendingApproval: true });
-            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(
-                10, "PENDING_PAYMENT", expect.anything(), expect.any(Date), OWNER, null, null,
+            expect(loggedMovements()).toContainEqual(
+                expect.objectContaining({ gastoId: 10, movementType: "PENDING_PAYMENT", paymentDate: expect.any(Date), createdByUserId: OWNER, comment: null }),
             );
-            expect(movementsRepository.createGastoLog).not.toHaveBeenCalledWith(
-                10, "PAYMENT", expect.anything(), expect.anything(),
-            );
+            expect(loggedMovements().some((m) => m.movementType === "PAYMENT")).toBe(false);
         });
 
         it("se marca en la sesión abierta", async () => {
@@ -379,8 +381,8 @@ describe("GastosService", () => {
         it("pago directo: registra el pago si quedan cuotas", async () => {
             await service.settleQuota(10, OWNER, { direct: true });
 
-            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(
-                10, "PAYMENT", 100, expect.any(Date), null, null, null,
+            expect(loggedMovements()).toContainEqual(
+                expect.objectContaining({ gastoId: 10, movementType: "PAYMENT", amount: 100, paymentDate: expect.any(Date), createdByUserId: null, comment: null }),
             );
         });
 
@@ -441,8 +443,8 @@ describe("GastosService", () => {
 
             await service.settleQuota(10, OWNER, { direct: true });
 
-            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(
-                10, "PAYMENT", 100, expect.any(Date), null, null, null,
+            expect(loggedMovements()).toContainEqual(
+                expect.objectContaining({ gastoId: 10, movementType: "PAYMENT", amount: 100, paymentDate: expect.any(Date), createdByUserId: null, comment: null }),
             );
         });
     });
@@ -451,16 +453,16 @@ describe("GastosService", () => {
         it("pago directo: guarda el comentario sin los espacios de los extremos", async () => {
             await service.settleQuota(10, OWNER, { direct: true, comment: "  transferencia del 5/12  " });
 
-            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(
-                10, "PAYMENT", 100, expect.any(Date), null, null, "transferencia del 5/12",
+            expect(loggedMovements()).toContainEqual(
+                expect.objectContaining({ gastoId: 10, movementType: "PAYMENT", amount: 100, paymentDate: expect.any(Date), createdByUserId: null, comment: "transferencia del 5/12" }),
             );
         });
 
         it("un comentario vacío se guarda como sin comentario", async () => {
             await service.settleQuota(10, OWNER, { direct: true, comment: "   " });
 
-            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(
-                10, "PAYMENT", 100, expect.any(Date), null, null, null,
+            expect(loggedMovements()).toContainEqual(
+                expect.objectContaining({ gastoId: 10, movementType: "PAYMENT", amount: 100, paymentDate: expect.any(Date), createdByUserId: null, comment: null }),
             );
         });
 
@@ -491,8 +493,8 @@ describe("GastosService", () => {
 
             await service.settleQuota(10, OWNER, { direct: true, comment: "pagado en efectivo" });
 
-            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(
-                10, "PENDING_PAYMENT", 100, expect.any(Date), OWNER, null, "pagado en efectivo",
+            expect(loggedMovements()).toContainEqual(
+                expect.objectContaining({ gastoId: 10, movementType: "PENDING_PAYMENT", amount: 100, paymentDate: expect.any(Date), createdByUserId: OWNER, comment: "pagado en efectivo" }),
             );
         });
     });
@@ -501,16 +503,16 @@ describe("GastosService", () => {
         it("registra un pago por cada cuota, con fechas en orden", async () => {
             await service.settleQuota(10, OWNER, { direct: true, quotas: 2, comment: "adelanto" });
 
-            const pagos = movementsRepository.createGastoLog.mock.calls.filter(([, type]) => type === "PAYMENT");
+            const pagos = loggedMovements().filter((m) => m.movementType === "PAYMENT");
             expect(pagos).toHaveLength(2);
-            expect(pagos.every(([, , amount, , , , comment]) => amount === 100 && comment === "adelanto")).toBe(true);
-            expect(pagos[1][3].getTime()).toBeGreaterThan(pagos[0][3].getTime());
+            expect(pagos.every((m) => m.amount === 100 && m.comment === "adelanto")).toBe(true);
+            expect(pagos[1].paymentDate.getTime()).toBeGreaterThan(pagos[0].paymentDate.getTime());
         });
 
         it("acepta la cantidad como texto", async () => {
             await service.settleQuota(10, OWNER, { direct: true, quotas: "2" });
 
-            expect(movementsRepository.createGastoLog).toHaveBeenCalledTimes(2);
+            expect(loggedMovements()).toHaveLength(2);
         });
 
         it("rechaza más cuotas que las que quedan libres sin registrar pagos", async () => {
@@ -536,7 +538,7 @@ describe("GastosService", () => {
 
             await service.settleQuota(10, OWNER, { direct: true, quotas: 3 });
 
-            const pagos = movementsRepository.createGastoLog.mock.calls.filter(([, type]) => type === "PAYMENT");
+            const pagos = loggedMovements().filter((m) => m.movementType === "PAYMENT");
             expect(pagos).toHaveLength(3);
         });
 
@@ -555,9 +557,7 @@ describe("GastosService", () => {
 
             await service.settleQuota(10, OWNER, { direct: true, quotas: 2 });
 
-            const pendientes = movementsRepository.createGastoLog.mock.calls.filter(
-                ([, type]) => type === "PENDING_PAYMENT",
-            );
+            const pendientes = loggedMovements().filter((m) => m.movementType === "PENDING_PAYMENT");
             expect(pendientes).toHaveLength(2);
         });
     });
@@ -596,8 +596,8 @@ describe("GastosService", () => {
         it("registra el pago y quita el gasto de la sesión, así no se vuelve a pagar al terminarla", async () => {
             await service.settleQuota(10, OWNER, { direct: true });
 
-            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(
-                10, "PAYMENT", 100, expect.any(Date), null, null, null,
+            expect(loggedMovements()).toContainEqual(
+                expect.objectContaining({ gastoId: 10, movementType: "PAYMENT", amount: 100, paymentDate: expect.any(Date), createdByUserId: null, comment: null }),
             );
             expect(settlementRepository.removeItem).toHaveBeenCalledWith(5, 10);
             expect(settlementRepository.upsertItem).not.toHaveBeenCalled();
@@ -615,8 +615,8 @@ describe("GastosService", () => {
         it("admite el comentario", async () => {
             await service.settleQuota(10, OWNER, { direct: true, comment: "pagado en efectivo" });
 
-            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(
-                10, "PAYMENT", 100, expect.any(Date), null, null, "pagado en efectivo",
+            expect(loggedMovements()).toContainEqual(
+                expect.objectContaining({ gastoId: 10, movementType: "PAYMENT", amount: 100, paymentDate: expect.any(Date), createdByUserId: null, comment: "pagado en efectivo" }),
             );
         });
 
@@ -627,8 +627,8 @@ describe("GastosService", () => {
 
             expect(gastosRepository.setPostponed).not.toHaveBeenCalled();
             expect(movementsRepository.createGastoLog).not.toHaveBeenCalledWith(10, "UNPOSTPONED");
-            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(
-                10, "PAYMENT", 100, expect.any(Date), null, null, null,
+            expect(loggedMovements()).toContainEqual(
+                expect.objectContaining({ gastoId: 10, movementType: "PAYMENT", amount: 100, paymentDate: expect.any(Date), createdByUserId: null, comment: null }),
             );
         });
 
@@ -727,7 +727,7 @@ describe("GastosService", () => {
             let pagosCompartidosService;
 
             beforeEach(() => {
-                pagosCompartidosService = { confirmarDesdeCopia: vi.fn(), confirmarDesdeCopias: vi.fn() };
+                pagosCompartidosService = { confirmarDesdeCopias: vi.fn() };
                 service = new GastosService({
                     gastosRepository,
                     movementsRepository,
@@ -735,6 +735,7 @@ describe("GastosService", () => {
                     categoriasRepository,
                     settlementRepository,
                     pagosCompartidosService,
+                    pausaGastosService: new PausaGastosService({ gastosRepository, movementsRepository, settlementRepository }),
                     runInTransaction: (fn) => fn(),
                 });
                 gastosRepository.getSharedSiblings.mockResolvedValue([
@@ -769,10 +770,12 @@ describe("GastosService", () => {
 
                 await service.settleQuota(10, OWNER, { direct: true });
 
-                expect(pagosCompartidosService.confirmarDesdeCopia).toHaveBeenCalledWith(PEND, 10, OWNER, null);
-                expect(movementsRepository.createGastoLog).not.toHaveBeenCalledWith(
-                    10, "PENDING_PAYMENT", expect.anything(), expect.anything(), expect.anything(),
+                expect(pagosCompartidosService.confirmarDesdeCopias).toHaveBeenCalledWith(
+                    [{ pend: PEND, copiaId: 10 }],
+                    OWNER,
+                    { comment: null },
                 );
+                expect(loggedMovements().some((m) => m.movementType === "PENDING_PAYMENT")).toBe(false);
             });
         });
     });
@@ -824,6 +827,7 @@ describe("GastosService", () => {
                     categoriasRepository,
                     settlementRepository,
                     pagosCompartidosService,
+                    pausaGastosService: new PausaGastosService({ gastosRepository, movementsRepository, settlementRepository }),
                     runInTransaction: (fn) => fn(),
                 });
                 gastosRepository.getSharedSibling.mockResolvedValue([{ sibling_id: 20, counterparty_user_id: INTRUSO }]);
@@ -874,6 +878,7 @@ describe("GastosService", () => {
                 categoriasRepository,
                 settlementRepository,
                 pagosCompartidosService,
+                pausaGastosService: new PausaGastosService({ gastosRepository, movementsRepository, settlementRepository }),
                 runInTransaction: (fn) => fn(),
             });
 

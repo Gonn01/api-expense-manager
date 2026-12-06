@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import bcrypt from "bcrypt";
 import { UserController } from "../controller/user.controller.js";
-import { UserService, REAUTH_MAX_AGE_SECONDS } from "../services/user.service.js";
+import { UserService } from "../services/user.service.js";
+import { REAUTH_MAX_AGE_SECONDS } from "../utils/reauthentication.js";
 
 vi.mock("../config/env.js", () => ({
     JWT_SECRET: "secreto-de-test",
@@ -13,6 +14,10 @@ vi.mock("../config/env.js", () => ({
     FIREBASE_WEB_API_KEY: undefined,
     FIREBASE_CLIENT_EMAIL: undefined,
     FIREBASE_PRIVATE_KEY: undefined,
+    PUSHER_APP_ID: undefined,
+    PUSHER_KEY: undefined,
+    PUSHER_SECRET: undefined,
+    PUSHER_CLUSTER: undefined,
 }));
 vi.mock("../utils/pusher.js", () => ({
     userChannel: (userId) => `private-notificaciones-${userId}`,
@@ -69,9 +74,9 @@ describe("eliminar la cuenta", () => {
         };
         movementsRepository = {
             createGastoLogs: vi.fn().mockResolvedValue([]),
-            createEntidadLog: vi.fn().mockResolvedValue([]),
+            createEntidadLogs: vi.fn().mockResolvedValue([]),
         };
-        entidadesService = { eliminar: vi.fn().mockResolvedValue({}) };
+        entidadesService = { eliminarVarias: vi.fn().mockResolvedValue([]) };
         rateLimitService = { consume: vi.fn().mockResolvedValue(), reset: vi.fn().mockResolvedValue() };
         verifyIdToken = vi.fn();
         removePushDevices = vi.fn().mockResolvedValue();
@@ -95,13 +100,10 @@ describe("eliminar la cuenta", () => {
             expect(userRepository.deleteAccountData).not.toHaveBeenCalled();
         });
 
-        it("con la contraseña correcta elimina cada entidad activa y después los datos", async () => {
+        it("con la contraseña correcta elimina en un lote las entidades activas y después los datos", async () => {
             await expect(makeService().deleteAccount(1, { password: "actual" })).resolves.toEqual({ deleted: true });
 
-            expect(entidadesService.eliminar.mock.calls).toEqual([
-                [10, 1],
-                [11, 1],
-            ]);
+            expect(entidadesService.eliminarVarias.mock.calls).toEqual([[[10, 11], 1]]);
             expect(userRepository.deleteAccountData).toHaveBeenCalledWith(1);
             expect(removePushDevices).toHaveBeenCalledWith(1);
         });
@@ -112,12 +114,9 @@ describe("eliminar la cuenta", () => {
             expect(movementsRepository.createGastoLogs).toHaveBeenCalledWith([
                 { gastoId: 99, movementType: "UNSHARED" },
             ]);
-            expect(movementsRepository.createEntidadLog).toHaveBeenCalledTimes(1);
-            expect(movementsRepository.createEntidadLog).toHaveBeenCalledWith(
-                50,
-                "UNLINK",
-                "Desvinculada de Ana (ana@test.com)",
-            );
+            expect(movementsRepository.createEntidadLogs).toHaveBeenCalledWith([
+                { entidadId: 50, movementType: "UNLINK", detail: "Desvinculada de Ana (ana@test.com)" },
+            ]);
         });
 
         it("limita los intentos con la contraseña", async () => {

@@ -1,5 +1,5 @@
 import express from "express";
-import { makeEntidadesFinancierasController } from "../factories/entidades_financieras.factory.js";
+import { makeEntidadesFinancierasController } from "../factories/entidades-financieras.factory.js";
 
 const router = express.Router();
 

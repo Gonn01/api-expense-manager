@@ -1,7 +1,7 @@
 import { MovementType, ExpenseStatus, PusherEvent } from "../utils/enums.js";
 import { triggerCompartidos } from "../utils/pusher.js";
 import { customError, ErrorCode } from "../utils/errors.js";
-import { logRed } from "../utils/logs_custom.js";
+import { logRed } from "../utils/logs-custom.js";
 import { withTransaction, bestEffort } from "../db.js";
 
 export class CompartidosService {
@@ -194,9 +194,10 @@ export class CompartidosService {
 
     async #rechazarPagosPendientes(originalId) {
         const pendientes = await this.movementsRepository.getPendingPaymentsByPurchases([originalId]);
-        for (const pend of pendientes) {
-            await this.movementsRepository.closePendingPayment(pend.id, MovementType.PAYMENT_REJECTED);
-        }
+        await this.movementsRepository.closePendingPayments(
+            pendientes.map((pend) => pend.id),
+            MovementType.PAYMENT_REJECTED,
+        );
     }
 
     async rechazar(gastoId, userId) {

@@ -1,12 +1,10 @@
 import PushNotifications from "@pusher/push-notifications-server";
 import { BEAMS_INSTANCE_ID, BEAMS_SECRET_KEY } from "../config/env.js";
-import { UserRepository } from "../repositories/user.repository.js";
 import { buildPushMessage, isOwnPushAction } from "./push-messages.js";
 
 const ANDROID_CHANNEL_ID = "shared_activity";
 const OPEN_SHARED_ROUTE = "notificaciones";
 
-const userRepository = new UserRepository();
 let client = null;
 
 export const isPushConfigured = () => Boolean(BEAMS_INSTANCE_ID && BEAMS_SECRET_KEY);
@@ -30,7 +28,7 @@ export async function removePushUser(userId) {
     }
 }
 
-const pushLanguageOf = async (userId) => {
+const pushLanguageOf = async (userRepository, userId) => {
     try {
         const [row] = await userRepository.getPushLanguage(userId);
         return row?.push_language;
@@ -40,19 +38,20 @@ const pushLanguageOf = async (userId) => {
     }
 };
 
-export async function sendPush(userId, event, data = {}) {
-    if (!isPushConfigured() || isOwnPushAction(userId, data)) return;
-    try {
-        const message = buildPushMessage(event, data, await pushLanguageOf(userId));
-        if (!message) return;
-        await getClient().publishToUsers([String(userId)], {
-            fcm: {
-                priority: "high",
-                notification: { ...message, android_channel_id: ANDROID_CHANNEL_ID },
-                data: { em_route: OPEN_SHARED_ROUTE, event },
-            },
-        });
-    } catch (err) {
-        console.error(`Push error [${event}]:`, err.message);
-    }
-}
+export const createPushSender = (userRepository) =>
+    async function sendPush(userId, event, data = {}) {
+        if (!isPushConfigured() || isOwnPushAction(userId, data)) return;
+        try {
+            const message = buildPushMessage(event, data, await pushLanguageOf(userRepository, userId));
+            if (!message) return;
+            await getClient().publishToUsers([String(userId)], {
+                fcm: {
+                    priority: "high",
+                    notification: { ...message, android_channel_id: ANDROID_CHANNEL_ID },
+                    data: { em_route: OPEN_SHARED_ROUTE, event },
+                },
+            });
+        } catch (err) {
+            console.error(`Push error [${event}]:`, err.message);
+        }
+    };

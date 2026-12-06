@@ -1,5 +1,5 @@
 import { handleError, badRequest } from "../utils/errors.js";
-import { HttpStatus } from "../utils/http_status.js";
+import { HttpStatus } from "../utils/http-status.js";
 import { normalizeMercadoPagoAlias } from "../utils/mercado-pago-alias.js";
 import { parseEntityExpensesQuery } from "../utils/entity-expenses-query.js";
 import { parsePageParams } from "../utils/pagination.js";

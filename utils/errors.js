@@ -1,5 +1,5 @@
-import { logRed } from "./logs_custom.js";
-import { HttpStatus } from "./http_status.js";
+import { logRed } from "./logs-custom.js";
+import { HttpStatus } from "./http-status.js";
 
 export class CustomError extends Error {
     constructor(code, { status = HttpStatus.BAD_REQUEST, message, details } = {}) {

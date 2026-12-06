@@ -186,17 +186,22 @@ describe("PagosCompartidosService", () => {
         });
 
         it("si un pago directo confirma el pendiente del otro, la copia lleva el comentario de quien paga", async () => {
-            await service.confirmarDesdeCopia({ ...PEND, comment: "del otro" }, COPIA.id, RECEPTOR, "pagado en efectivo");
-
-            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(
-                COPIA.id,
-                "PAYMENT",
-                COPIA.amount_per_quota,
-                PEND.payment_date,
-                EMISOR,
-                expect.any(String),
-                "pagado en efectivo",
+            await service.confirmarDesdeCopias(
+                [{ pend: { ...PEND, comment: "del otro" }, copiaId: COPIA.id }],
+                RECEPTOR,
+                { comment: "pagado en efectivo" },
             );
+
+            expect(movementsRepository.createGastoLogs).toHaveBeenCalledWith([
+                expect.objectContaining({
+                    gastoId: COPIA.id,
+                    movementType: "PAYMENT",
+                    amount: COPIA.amount_per_quota,
+                    paymentDate: PEND.payment_date,
+                    createdByUserId: EMISOR,
+                    comment: "pagado en efectivo",
+                }),
+            ]);
         });
     });
 
@@ -281,8 +286,8 @@ describe("PagosCompartidosService", () => {
             expect(gastosRepository.getUserName).toHaveBeenCalledTimes(1);
             expect(triggerCompartidos).toHaveBeenCalledTimes(2);
             expect(result).toEqual([
-                { siblingId: 20, counterpartyUserId: EMISOR, confirmedPayments: 0 },
-                { siblingId: 21, counterpartyUserId: EMISOR, confirmedPayments: 0 },
+                { purchaseId: 30, siblingId: 20, counterpartyUserId: EMISOR, confirmedPayments: 0 },
+                { purchaseId: 31, siblingId: 21, counterpartyUserId: EMISOR, confirmedPayments: 0 },
             ]);
         });
 
@@ -378,8 +383,10 @@ describe("PagosCompartidosService", () => {
                 await service.aceptarReversion(50, RECEPTOR);
 
                 expect(movementsRepository.revertRequestedPayments).toHaveBeenCalledWith([50, 60]);
-                expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(20, "REFUND", 100, expect.any(Date), null, expect.any(String));
-                expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(30, "REFUND", 100, expect.any(Date), null, expect.any(String));
+                expect(movementsRepository.createGastoLogs).toHaveBeenCalledWith([
+                    expect.objectContaining({ gastoId: 20, movementType: "REFUND", amount: 100, paymentDate: expect.any(Date) }),
+                    expect.objectContaining({ gastoId: 30, movementType: "REFUND", amount: 100, paymentDate: expect.any(Date) }),
+                ]);
                 expect(triggerCompartidos).toHaveBeenCalledWith(EMISOR, PusherEvent.PAGO_REVERSION_ACEPTADA, expect.any(Object));
             });
 

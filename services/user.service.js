@@ -8,9 +8,8 @@ import { normalizeEmail } from "../utils/normalize-email.js";
 import { signSessionToken } from "../utils/session-token.js";
 import { generatePushToken, isPushConfigured, removePushUser } from "../utils/push-notifications.js";
 import { authorizePusherChannel, userChannel } from "../utils/pusher.js";
-import { detalleDesvinculacion } from "./entidades-financieras.service.js";
-
-export const REAUTH_MAX_AGE_SECONDS = 5 * 60;
+import { detalleDesvinculacion } from "../utils/entidad-desvinculacion.js";
+import { REAUTH_MAX_AGE_SECONDS } from "../utils/reauthentication.js";
 
 export class UserService {
     constructor({
@@ -172,9 +171,11 @@ export class UserService {
     async #unlinkFromOthers(account) {
         const entidades = await this.userRepository.unlinkFromOthers(account.id);
         const detalle = detalleDesvinculacion({ linked_user_name: account.name, linked_user_email: account.email });
-        for (const entidad of entidades.filter((e) => !e.deleted)) {
-            await this.movementsRepository.createEntidadLog(entidad.id, MovementType.UNLINK, detalle);
-        }
+        await this.movementsRepository.createEntidadLogs(
+            entidades
+                .filter((e) => !e.deleted)
+                .map((entidad) => ({ entidadId: entidad.id, movementType: MovementType.UNLINK, detail: detalle })),
+        );
     }
 
     async deleteAccount(userId, credentials = {}) {
@@ -186,9 +187,10 @@ export class UserService {
             if (!account) throw customError(ErrorCode.USUARIO_NOT_FOUND);
 
             const entidades = await this.userRepository.getActiveEntityIds(userId);
-            for (const entidad of entidades) {
-                await this.entidadesService.eliminar(entidad.id, userId);
-            }
+            await this.entidadesService.eliminarVarias(
+                entidades.map((entidad) => entidad.id),
+                userId,
+            );
             await this.#unshareWithOthers(userId);
             await this.#unlinkFromOthers(account);
             await this.userRepository.deleteAccountData(userId);

@@ -1,5 +1,5 @@
-import { executeQuery } from '../db.js';
-import { USER_PUBLIC_COLUMNS } from './user-columns.js';
+import { executeQuery } from "../db.js";
+import { USER_PUBLIC_COLUMNS } from "./user-columns.js";
 
 const OWN_PURCHASES = `SELECT p.id FROM purchases p
   JOIN financial_entities fe ON fe.id = p.financial_entity_id

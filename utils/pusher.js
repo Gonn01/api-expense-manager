@@ -1,25 +1,22 @@
-import Pusher from 'pusher';
-import { afterCommit } from '../db.js';
-import { NOTIFICACION_NUEVA_EVENT } from './enums.js';
-import { registrarNotificacion } from './notifications.js';
-import { realtimePayload } from './realtime-payload.js';
-import { sendPush } from './push-notifications.js';
+import Pusher from "pusher";
+import { afterCommit } from "../db.js";
+import { PUSHER_APP_ID, PUSHER_CLUSTER, PUSHER_KEY, PUSHER_SECRET } from "../config/env.js";
+import { NOTIFICACION_NUEVA_EVENT } from "./enums.js";
+import { realtimePayload } from "./realtime-payload.js";
+import { makeNotificationRecorder, makePushSender } from "../factories/notification-delivery.factory.js";
+
+const registrarNotificacion = makeNotificationRecorder();
+const sendPush = makePushSender();
 
 export const pusher = new Pusher({
-    appId: process.env.PUSHER_APP_ID,
-    key: process.env.PUSHER_KEY,
-    secret: process.env.PUSHER_SECRET,
-    cluster: process.env.PUSHER_CLUSTER,
+    appId: PUSHER_APP_ID,
+    key: PUSHER_KEY,
+    secret: PUSHER_SECRET,
+    cluster: PUSHER_CLUSTER,
     useTLS: true,
 });
 
-const isRealtimeConfigured = () =>
-    Boolean(
-        process.env.PUSHER_APP_ID &&
-            process.env.PUSHER_KEY &&
-            process.env.PUSHER_SECRET &&
-            process.env.PUSHER_CLUSTER,
-    );
+const isRealtimeConfigured = () => Boolean(PUSHER_APP_ID && PUSHER_KEY && PUSHER_SECRET && PUSHER_CLUSTER);
 
 const publish = async (channel, event, data) => {
     if (!isRealtimeConfigured()) return;

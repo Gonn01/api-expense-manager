@@ -22,15 +22,19 @@ describe("EntidadesFinancierasService: eliminar y restaurar en cascada", () => {
             lockEntities: vi.fn().mockResolvedValue([]),
             lockLinksOf: vi.fn().mockResolvedValue([]),
             getById: vi.fn(async () => [{ id: ENTIDAD, user_id: USER }]),
-            delete: vi.fn(async () => [{ id: ENTIDAD }]),
+            getByIds: vi.fn(async () => [{ id: ENTIDAD, user_id: USER }]),
+            deleteMany: vi.fn(async () => [{ id: ENTIDAD }]),
             restaurar: vi.fn(async () => [{ id: ENTIDAD, deleted: false }]),
             findByLinkedUser: vi.fn(async () => [{ id: 70 }]),
         };
         vi.mocked(triggerCompartidos).mockClear();
         gastosRepository = {
             getUserName: vi.fn(async () => [{ name: "Ana" }]),
-            getIdsByEntidad: vi.fn(async () => [{ id: 10 }, { id: 11 }]),
-            deleteByEntidad: vi.fn(async () => [{ id: 10 }, { id: 11 }]),
+            getIdsByEntidades: vi.fn(async () => [
+                { id: 10, financial_entity_id: ENTIDAD },
+                { id: 11, financial_entity_id: ENTIDAD },
+            ]),
+            deleteByEntidades: vi.fn(async () => [{ id: 10 }, { id: 11 }]),
             restoreByEntidad: vi.fn(async () => [{ id: 10 }]),
             detachShares: vi.fn(async () => []),
             getByIds: vi.fn(async (ids) => ids.map((id) => ({ id, financial_entity_id: 500 }))),
@@ -38,6 +42,7 @@ describe("EntidadesFinancierasService: eliminar y restaurar en cascada", () => {
         movementsRepository = {
             createGastoLogs: vi.fn(async () => []),
             createEntidadLog: vi.fn(async () => []),
+            createEntidadLogs: vi.fn(async () => []),
         };
         settlementRepository = {
             getOpenSession: vi.fn(async () => ({ id: 99 })),
@@ -57,7 +62,7 @@ describe("EntidadesFinancierasService: eliminar y restaurar en cascada", () => {
     it("elimina los gastos de la entidad, cierra los compartidos en lote y los quita de la sesión", async () => {
         const result = await service.eliminar(ENTIDAD, USER);
 
-        expect(gastosRepository.deleteByEntidad).toHaveBeenCalledWith(ENTIDAD);
+        expect(gastosRepository.deleteByEntidades).toHaveBeenCalledWith([ENTIDAD]);
         expect(pagosCompartidosService.cerrarCompartidos).toHaveBeenCalledTimes(1);
         expect(pagosCompartidosService.cerrarCompartidos).toHaveBeenCalledWith([10, 11], USER, { notificar: false });
         expect(movementsRepository.createGastoLogs).toHaveBeenCalledWith([
@@ -69,7 +74,7 @@ describe("EntidadesFinancierasService: eliminar y restaurar en cascada", () => {
     });
 
     it("registra la desvinculación al eliminar una entidad vinculada", async () => {
-        entidadesFinancierasRepository.getById.mockResolvedValue([
+        entidadesFinancierasRepository.getByIds.mockResolvedValue([
             {
                 id: ENTIDAD,
                 user_id: USER,
@@ -81,11 +86,10 @@ describe("EntidadesFinancierasService: eliminar y restaurar en cascada", () => {
 
         await service.eliminar(ENTIDAD, USER);
 
-        expect(movementsRepository.createEntidadLog).toHaveBeenCalledWith(
-            ENTIDAD,
-            "UNLINK",
-            "Desvinculada de Beto (beto@test.com)",
-        );
+        expect(movementsRepository.createEntidadLogs).toHaveBeenCalledWith([
+            { entidadId: ENTIDAD, movementType: "UNLINK", detail: "Desvinculada de Beto (beto@test.com)" },
+            { entidadId: ENTIDAD, movementType: "ENTITY_DELETED" },
+        ]);
         expect(entidadesFinancierasRepository.findByLinkedUser).toHaveBeenCalledWith(2, USER);
         expect(triggerCompartidos).toHaveBeenCalledTimes(1);
         expect(triggerCompartidos).toHaveBeenCalledWith(2, "entidad.eliminada", {
@@ -99,12 +103,12 @@ describe("EntidadesFinancierasService: eliminar y restaurar en cascada", () => {
     });
 
     it("avisa solo a la persona vinculada, con los pagos que se le confirmaron", async () => {
-        entidadesFinancierasRepository.getById.mockResolvedValue([{ id: ENTIDAD, user_id: USER, linked_user_id: 2 }]);
+        entidadesFinancierasRepository.getByIds.mockResolvedValue([{ id: ENTIDAD, user_id: USER, linked_user_id: 2 }]);
         entidadesFinancierasRepository.findByLinkedUser.mockResolvedValue([{ id: 70, name: "Ana" }]);
         pagosCompartidosService.cerrarCompartidos.mockResolvedValue([
-            { siblingId: 30, counterpartyUserId: 2, confirmedPayments: 1 },
-            { siblingId: 31, counterpartyUserId: 2, confirmedPayments: 2 },
-            { siblingId: 40, counterpartyUserId: 3, confirmedPayments: 5 },
+            { purchaseId: 10, siblingId: 30, counterpartyUserId: 2, confirmedPayments: 1 },
+            { purchaseId: 11, siblingId: 31, counterpartyUserId: 2, confirmedPayments: 2 },
+            { purchaseId: 11, siblingId: 40, counterpartyUserId: 3, confirmedPayments: 5 },
         ]);
 
         await service.eliminar(ENTIDAD, USER);
@@ -122,7 +126,7 @@ describe("EntidadesFinancierasService: eliminar y restaurar en cascada", () => {
 
     it("no avisa a nadie si la entidad no estaba vinculada", async () => {
         pagosCompartidosService.cerrarCompartidos.mockResolvedValue([
-            { siblingId: 40, counterpartyUserId: 3, confirmedPayments: 0 },
+            { purchaseId: 10, siblingId: 40, counterpartyUserId: 3, confirmedPayments: 0 },
         ]);
 
         await service.eliminar(ENTIDAD, USER);
@@ -131,7 +135,7 @@ describe("EntidadesFinancierasService: eliminar y restaurar en cascada", () => {
     });
 
     it("sin entidad propia que borrar, el aviso solo informa", async () => {
-        entidadesFinancierasRepository.getById.mockResolvedValue([{ id: ENTIDAD, user_id: USER, linked_user_id: 2 }]);
+        entidadesFinancierasRepository.getByIds.mockResolvedValue([{ id: ENTIDAD, user_id: USER, linked_user_id: 2 }]);
         entidadesFinancierasRepository.findByLinkedUser.mockResolvedValue([]);
 
         await service.eliminar(ENTIDAD, USER);
@@ -140,16 +144,19 @@ describe("EntidadesFinancierasService: eliminar y restaurar en cascada", () => {
     });
 
     it("al eliminar en respuesta a otro aviso no avisa de vuelta", async () => {
-        entidadesFinancierasRepository.getById.mockResolvedValue([{ id: ENTIDAD, user_id: USER, linked_user_id: 2 }]);
+        entidadesFinancierasRepository.getByIds.mockResolvedValue([{ id: ENTIDAD, user_id: USER, linked_user_id: 2 }]);
 
         await service.eliminar(ENTIDAD, USER, { avisar: false });
 
         expect(triggerCompartidos).not.toHaveBeenCalled();
-        expect(movementsRepository.createEntidadLog).toHaveBeenCalledWith(ENTIDAD, "ENTITY_DELETED");
+        expect(movementsRepository.createEntidadLogs).toHaveBeenCalledWith([
+            { entidadId: ENTIDAD, movementType: "UNLINK", detail: expect.any(String) },
+            { entidadId: ENTIDAD, movementType: "ENTITY_DELETED" },
+        ]);
     });
 
     it("eliminar no falla si no se puede preparar el aviso", async () => {
-        entidadesFinancierasRepository.getById.mockResolvedValue([
+        entidadesFinancierasRepository.getByIds.mockResolvedValue([
             { id: ENTIDAD, user_id: USER, linked_user_id: 2 },
         ]);
         gastosRepository.getUserName.mockRejectedValue(new Error("db"));
@@ -161,17 +168,19 @@ describe("EntidadesFinancierasService: eliminar y restaurar en cascada", () => {
     it("no registra desvinculación si la entidad no estaba vinculada", async () => {
         await service.eliminar(ENTIDAD, USER);
 
-        expect(movementsRepository.createEntidadLog).not.toHaveBeenCalledWith(ENTIDAD, "UNLINK", expect.anything());
+        expect(movementsRepository.createEntidadLogs).toHaveBeenCalledWith([
+            { entidadId: ENTIDAD, movementType: "ENTITY_DELETED" },
+        ]);
     });
 
     it("registra la eliminación en el historial de la entidad, después de la desvinculación", async () => {
-        entidadesFinancierasRepository.getById.mockResolvedValue([
+        entidadesFinancierasRepository.getByIds.mockResolvedValue([
             { id: ENTIDAD, user_id: USER, linked_user_id: 2, linked_user_name: "Beto" },
         ]);
 
         await service.eliminar(ENTIDAD, USER);
 
-        expect(movementsRepository.createEntidadLog.mock.calls.map(([, type]) => type)).toEqual([
+        expect(movementsRepository.createEntidadLogs.mock.calls[0][0].map((log) => log.movementType)).toEqual([
             "UNLINK",
             "ENTITY_DELETED",
         ]);
@@ -186,11 +195,52 @@ describe("EntidadesFinancierasService: eliminar y restaurar en cascada", () => {
     });
 
     it("rechaza una entidad que no existe sin borrar nada", async () => {
-        entidadesFinancierasRepository.getById.mockResolvedValue([]);
+        entidadesFinancierasRepository.getByIds.mockResolvedValue([]);
 
         await expect(service.eliminar(ENTIDAD, USER)).rejects.toMatchObject({ code: "ENTIDAD_NOT_FOUND" });
-        expect(gastosRepository.deleteByEntidad).not.toHaveBeenCalled();
-        expect(entidadesFinancierasRepository.delete).not.toHaveBeenCalled();
+        expect(gastosRepository.deleteByEntidades).not.toHaveBeenCalled();
+        expect(entidadesFinancierasRepository.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it("elimina varias entidades en lote y avisa a cada vinculado solo con los pagos de sus gastos", async () => {
+        entidadesFinancierasRepository.getByIds.mockResolvedValue([
+            { id: ENTIDAD, user_id: USER, linked_user_id: 2 },
+            { id: 8, user_id: USER, linked_user_id: 3 },
+        ]);
+        entidadesFinancierasRepository.deleteMany.mockResolvedValue([{ id: ENTIDAD }, { id: 8 }]);
+        gastosRepository.getIdsByEntidades.mockResolvedValue([
+            { id: 10, financial_entity_id: ENTIDAD },
+            { id: 12, financial_entity_id: 8 },
+        ]);
+        pagosCompartidosService.cerrarCompartidos.mockResolvedValue([
+            { purchaseId: 10, siblingId: 30, counterpartyUserId: 2, confirmedPayments: 1 },
+            { purchaseId: 12, siblingId: 32, counterpartyUserId: 3, confirmedPayments: 4 },
+        ]);
+
+        const result = await service.eliminarVarias([ENTIDAD, 8], USER);
+
+        expect(entidadesFinancierasRepository.deleteMany).toHaveBeenCalledTimes(1);
+        expect(gastosRepository.deleteByEntidades).toHaveBeenCalledWith([ENTIDAD, 8]);
+        expect(pagosCompartidosService.cerrarCompartidos).toHaveBeenCalledWith([10, 12], USER, { notificar: false });
+        expect(movementsRepository.createEntidadLogs.mock.calls[0][0].map((log) => [log.entidadId, log.movementType])).toEqual([
+            [ENTIDAD, "UNLINK"],
+            [ENTIDAD, "ENTITY_DELETED"],
+            [8, "UNLINK"],
+            [8, "ENTITY_DELETED"],
+        ]);
+        expect(triggerCompartidos.mock.calls.map(([to, , data]) => [to, data.confirmedPayments])).toEqual([
+            [2, 1],
+            [3, 4],
+        ]);
+        expect(result).toEqual([
+            { id: ENTIDAD, deleted_purchase_ids: ["10"] },
+            { id: 8, deleted_purchase_ids: ["12"] },
+        ]);
+    });
+
+    it("eliminarVarias sin entidades no toca nada", async () => {
+        await expect(service.eliminarVarias([], USER)).resolves.toEqual([]);
+        expect(entidadesFinancierasRepository.lockEntities).not.toHaveBeenCalled();
     });
 
     it("al restaurar trae de vuelta solo los gastos que se eliminaron con la entidad", async () => {
