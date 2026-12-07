@@ -289,14 +289,14 @@ export class GastosController {
 
     settleQuotasLote = async (req, res) => {
         try {
-            const { purchase_ids } = req.body;
+            const { purchase_ids, amounts } = req.body;
             const { userId } = req.session;
 
             if (!Array.isArray(purchase_ids) || purchase_ids.length === 0) {
                 return badRequest(res, "Debe enviar 'purchase_ids' como array no vacío");
             }
 
-            const { updated, failed } = await this.gastosService.settleQuotasLote(purchase_ids, userId);
+            const { updated, failed } = await this.gastosService.settleQuotasLote(purchase_ids, userId, amounts);
 
             res.json({
                 message: "Lote procesado",

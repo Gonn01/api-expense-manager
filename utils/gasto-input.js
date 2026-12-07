@@ -60,6 +60,22 @@ export const parsePaidAmount = (value, { variableAmount, quotas = 1 }) => {
     return parseAmount(value);
 };
 
+export const parsePaidAmounts = (value) => {
+    if (value === undefined || value === null) return new Map();
+    if (typeof value !== "object" || Array.isArray(value)) {
+        throw invalidField("amounts", "Los montos pagados deben ser un objeto { id del gasto: monto }.");
+    }
+    const amounts = new Map();
+    for (const [id, raw] of Object.entries(value)) {
+        const amount = toStrictNumber(raw);
+        if (!/^\d+$/.test(id) || !Number.isFinite(amount) || amount <= 0) {
+            throw invalidField("amounts", "Cada monto pagado debe ser un número mayor a 0.");
+        }
+        amounts.set(Number(id), amount);
+    }
+    return amounts;
+};
+
 export const parseCurrency = (value) => {
     const currency = normalizeCurrency(value);
     if (!currency) throw invalidField("currency_type", "La moneda es inválida.");

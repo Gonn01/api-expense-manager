@@ -24,6 +24,7 @@ import {
     parseAmount,
     parseCurrency,
     parsePaidAmount,
+    parsePaidAmounts,
     parsePaymentComment,
     parsePaymentQuotas,
     parseQuotas,
@@ -867,6 +868,12 @@ export class GastosService {
         if (variable_amount && !fixed_expense) {
             throw invalidField("variable_amount", "Solo un gasto fijo puede tener monto variable.");
         }
+        if (variable_amount && Number(payed_quotas) > 0) {
+            throw invalidField(
+                "payed_quotas",
+                "Un gasto de monto variable se crea sin pagos: cada pago pide el monto pagado.",
+            );
+        }
         amount = parseAmount(amount);
         currency_type = parseCurrency(currency_type);
         number_of_quotas = fixed_expense && number_of_quotas == null
@@ -1324,10 +1331,11 @@ export class GastosService {
         });
     }
 
-    async settleQuotasLote(purchaseIds, userId) {
+    async settleQuotasLote(purchaseIds, userId, amounts) {
         if (!Array.isArray(purchaseIds) || purchaseIds.length === 0) {
             throw customError(ErrorCode.INVALID_ID_LIST);
         }
+        const montos = parsePaidAmounts(amounts);
 
         return this.tx(async () => {
             const session = await this.requireSettlementSession(userId, { forUpdate: true });
@@ -1362,8 +1370,12 @@ export class GastosService {
                     continue;
                 }
 
-                if (gasto.variable_amount) {
-                    failed.push({ id, reason: "Gasto de monto variable: se marca de a uno, con el monto pagado" });
+                if (!gasto.variable_amount && montos.has(Number(gasto.id))) {
+                    throw invalidField("amounts", "Solo un gasto fijo de monto variable admite el monto pagado.");
+                }
+
+                if (gasto.variable_amount && !montos.has(Number(gasto.id))) {
+                    failed.push({ id, reason: "Gasto de monto variable: falta el monto pagado" });
                     continue;
                 }
 
@@ -1384,6 +1396,7 @@ export class GastosService {
                 await this.settlementRepository.upsertItems(
                     session.id,
                     updated.map((g) => Number(g.id)),
+                    montos,
                 );
             }
 

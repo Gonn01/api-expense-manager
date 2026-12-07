@@ -294,7 +294,7 @@ describe("GastosController", () => {
 
             await controller.settleQuotasLote(req, res);
 
-            expect(service.settleQuotasLote).toHaveBeenCalledWith([1, 2, 3], 1);
+            expect(service.settleQuotasLote).toHaveBeenCalledWith([1, 2, 3], 1, undefined);
         });
 
         it("responde 400 cuando purchase_ids no es un array", async () => {

@@ -105,6 +105,29 @@ describe("sesión de pago", () => {
         expect(Number(pago.amount)).toBe(1234.5);
     });
 
+    it("el pago en lote marca cada gasto de monto variable con su monto", async () => {
+        const luz = await createExpense(ana, entity, { name: "Luz", amount: 1000, number_of_quotas: 1, fixed_expense: true, variable_amount: true });
+        const gas = await createExpense(ana, entity, { name: "Gas", amount: 500, number_of_quotas: 1, fixed_expense: true, variable_amount: true });
+        const alquiler = await createExpense(ana, entity, { name: "Alquiler" });
+        await ana.post("/settlement/session");
+
+        const lote = await ana.post("/gastos/settle-lote", {
+            purchase_ids: [luz, gas, alquiler],
+            amounts: { [luz]: 1100 },
+        });
+
+        expect(lote.data.updated.map((g) => Number(g.id)).sort()).toEqual([luz, alquiler].sort());
+        expect(lote.data.failed).toEqual([expect.objectContaining({ id: gas })]);
+
+        const finished = await ana.post("/settlement/session/finish");
+        const pagos = await executeQuery(
+            "SELECT purchase_id, amount FROM purchases_movements WHERE purchase_id = ANY($1::int[]) AND movement_type = 'PAYMENT'",
+            [[luz, alquiler]],
+        );
+        expect(Number(pagos.find((p) => Number(p.purchase_id) === luz).amount)).toBe(1100);
+        expect(finished.data.items.find((it) => Number(it.purchase_id) === luz)).toMatchObject({ amount_per_quota: 1100 });
+    });
+
     it("el pago directo de un gasto de monto variable registra el monto escrito", async () => {
         const gas = await createExpense(ana, entity, { name: "Gas", amount: 500, number_of_quotas: 1, fixed_expense: true, variable_amount: true });
 

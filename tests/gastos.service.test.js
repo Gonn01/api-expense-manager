@@ -703,13 +703,44 @@ describe("GastosService", () => {
             expect(conMonto.has(10)).toBe(false);
         });
 
-        it("el marcado en lote lo deja afuera", async () => {
+        it("el marcado en lote sin su monto lo deja afuera", async () => {
             settlementRepository.getOpenSession.mockResolvedValue({ id: 5 });
 
             const { updated, failed } = await service.settleQuotasLote([10], OWNER);
 
             expect(updated).toEqual([]);
             expect(failed).toEqual([expect.objectContaining({ id: 10 })]);
+        });
+
+        it("el marcado en lote guarda el monto de cada gasto variable", async () => {
+            settlementRepository.getOpenSession.mockResolvedValue({ id: 5 });
+
+            const { updated, failed } = await service.settleQuotasLote([10], OWNER, { 10: "4200" });
+
+            expect(updated.map((g) => g.id)).toEqual([10]);
+            expect(failed).toEqual([]);
+            expect(settlementRepository.upsertItems).toHaveBeenCalledWith(5, [10], new Map([[10, 4200]]));
+        });
+
+        it.each([{ 10: 0 }, { 10: "abc" }, { x: 5 }, [5]])("el marcado en lote rechaza los montos %j", async (amounts) => {
+            settlementRepository.getOpenSession.mockResolvedValue({ id: 5 });
+
+            await expect(service.settleQuotasLote([10], OWNER, amounts)).rejects.toMatchObject({
+                code: ErrorCode.VALIDATION_ERROR,
+                details: { field: "amounts" },
+            });
+            expect(settlementRepository.upsertItems).not.toHaveBeenCalled();
+        });
+
+        it("el marcado en lote no acepta monto para un gasto de monto fijo", async () => {
+            settlementRepository.getOpenSession.mockResolvedValue({ id: 5 });
+            gasto = makeGasto();
+
+            await expect(service.settleQuotasLote([10], OWNER, { 10: 100 })).rejects.toMatchObject({
+                code: ErrorCode.VALIDATION_ERROR,
+                details: { field: "amounts" },
+            });
+            expect(settlementRepository.upsertItems).not.toHaveBeenCalled();
         });
 
         it("un gasto de monto fijo no acepta monto al pagar", async () => {
@@ -745,6 +776,15 @@ describe("GastosService", () => {
             await expect(
                 service.crearGasto(7, "Luz", 100, 1, "ARS", false, null, "EGRESO", OWNER, 0, [], null, false, true),
             ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR, details: { field: "variable_amount" } });
+        });
+
+        it("rechaza crear un gasto variable con cuotas ya pagas", async () => {
+            gastosRepository.create = vi.fn();
+
+            await expect(
+                service.crearGasto(7, "Luz", 100, null, "ARS", true, null, "EGRESO", OWNER, 2, [], null, false, true),
+            ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR, details: { field: "payed_quotas" } });
+            expect(gastosRepository.create).not.toHaveBeenCalled();
         });
 
         it("crea un gasto fijo de monto variable", async () => {
