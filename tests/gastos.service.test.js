@@ -342,7 +342,7 @@ describe("GastosService", () => {
 
             await service.settleQuota(10, OWNER);
 
-            expect(settlementRepository.upsertItem).toHaveBeenCalledWith(5, 10);
+            expect(settlementRepository.upsertItem).toHaveBeenCalledWith(5, 10, null);
         });
 
         it("el pago en lote no lo deja afuera", async () => {
@@ -417,7 +417,7 @@ describe("GastosService", () => {
 
             await service.settleQuota(10, OWNER);
 
-            expect(settlementRepository.upsertItem).toHaveBeenCalledWith(5, 10);
+            expect(settlementRepository.upsertItem).toHaveBeenCalledWith(5, 10, null);
             expect(movementsRepository.createGastoLog).not.toHaveBeenCalled();
         });
 
@@ -583,7 +583,7 @@ describe("GastosService", () => {
 
             const detalle = await service.settleQuota(10, OWNER);
 
-            expect(settlementRepository.upsertItem).toHaveBeenCalledWith(5, 10);
+            expect(settlementRepository.upsertItem).toHaveBeenCalledWith(5, 10, null);
             expect(detalle.edit_locks).not.toHaveProperty("amount");
             expect(settlementRepository.hasItem).not.toHaveBeenCalled();
         });
@@ -640,6 +640,123 @@ describe("GastosService", () => {
 
             expect(gastosRepository.setPostponed).not.toHaveBeenCalled();
             expect(movementsRepository.createGastoLog).not.toHaveBeenCalledWith(10, "UNPOSTPONED");
+        });
+    });
+
+    describe("gasto fijo de monto variable", () => {
+        beforeEach(() => {
+            gasto = makeGasto({ fixed_expense: true, variable_amount: true, number_of_quotas: 1, amount: 100, amount_per_quota: 100 });
+        });
+
+        it("el pago directo registra el monto escrito", async () => {
+            await service.settleQuota(10, OWNER, { direct: true, amount: "87500.5" });
+
+            expect(loggedMovements()).toContainEqual(
+                expect.objectContaining({ gastoId: 10, movementType: "PAYMENT", amount: 87500.5 }),
+            );
+        });
+
+        it("el pago directo sin monto responde VARIABLE_AMOUNT_REQUIRED", async () => {
+            await expect(service.settleQuota(10, OWNER, { direct: true })).rejects.toMatchObject({
+                code: ErrorCode.VARIABLE_AMOUNT_REQUIRED,
+                status: 400,
+            });
+            expect(movementsRepository.createGastoLogs).not.toHaveBeenCalled();
+        });
+
+        it.each([0, -5, "abc"])("rechaza el monto %s", async (amount) => {
+            await expect(service.settleQuota(10, OWNER, { direct: true, amount })).rejects.toMatchObject({
+                code: ErrorCode.VALIDATION_ERROR,
+                details: { field: "amount" },
+            });
+        });
+
+        it("no paga varios períodos a la vez", async () => {
+            await expect(service.settleQuota(10, OWNER, { direct: true, amount: 100, quotas: 2 })).rejects.toMatchObject({
+                code: ErrorCode.VALIDATION_ERROR,
+                details: { field: "quotas" },
+            });
+        });
+
+        it("con sesión abierta guarda el monto en la marca", async () => {
+            settlementRepository.getOpenSession.mockResolvedValue({ id: 5 });
+
+            await service.settleQuota(10, OWNER, { amount: 4200 });
+
+            expect(settlementRepository.upsertItem).toHaveBeenCalledWith(5, 10, 4200);
+            expect(movementsRepository.createGastoLogs).not.toHaveBeenCalled();
+        });
+
+        it("el cierre de la sesión paga el monto de la marca", async () => {
+            await service.effectSettlementBatch([10], OWNER, new Date(), new Map([[10, 4200]]));
+
+            expect(loggedMovements()).toContainEqual(
+                expect.objectContaining({ gastoId: 10, movementType: "PAYMENT", amount: 4200 }),
+            );
+        });
+
+        it("marcarlo sin monto informa VARIABLE_AMOUNT_REQUIRED", async () => {
+            const sinMonto = await service.errorDeMarcado([10], OWNER);
+            const conMonto = await service.errorDeMarcado([10], OWNER, new Map([[10, 4200]]));
+
+            expect(sinMonto.get(10)).toBe(ErrorCode.VARIABLE_AMOUNT_REQUIRED);
+            expect(conMonto.has(10)).toBe(false);
+        });
+
+        it("el marcado en lote lo deja afuera", async () => {
+            settlementRepository.getOpenSession.mockResolvedValue({ id: 5 });
+
+            const { updated, failed } = await service.settleQuotasLote([10], OWNER);
+
+            expect(updated).toEqual([]);
+            expect(failed).toEqual([expect.objectContaining({ id: 10 })]);
+        });
+
+        it("un gasto de monto fijo no acepta monto al pagar", async () => {
+            gasto = makeGasto();
+
+            await expect(service.settleQuota(10, OWNER, { direct: true, amount: 100 })).rejects.toMatchObject({
+                code: ErrorCode.VALIDATION_ERROR,
+                details: { field: "amount" },
+            });
+        });
+
+        it("se puede pasar a monto fijo aunque tenga pagos", async () => {
+            await service.update(10, OWNER, { variable_amount: false });
+
+            expect(gastosRepository.update).toHaveBeenCalledWith(10, expect.objectContaining({ variable_amount: false }));
+            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(
+                10, "EDITED", null, null, null, "Monto por pago: Variable → Fijo",
+            );
+        });
+
+        it("deja de ser variable si deja de ser fijo", async () => {
+            gasto = makeGasto({ fixed_expense: true, variable_amount: true, number_of_quotas: 1, payed_quotas: 0 });
+
+            await service.update(10, OWNER, { fixed_expense: false, number_of_quotas: 1 });
+
+            expect(gastosRepository.update).toHaveBeenCalledWith(
+                10,
+                expect.objectContaining({ fixed_expense: false, variable_amount: false }),
+            );
+        });
+
+        it("rechaza crear un gasto variable que no es fijo", async () => {
+            await expect(
+                service.crearGasto(7, "Luz", 100, 1, "ARS", false, null, "EGRESO", OWNER, 0, [], null, false, true),
+            ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR, details: { field: "variable_amount" } });
+        });
+
+        it("crea un gasto fijo de monto variable", async () => {
+            gastosRepository.create = vi.fn(async (data) => [{ id: 10, ...data }]);
+            categoriasRepository.addCategoriasToNewGasto = vi.fn(async () => []);
+            movementsRepository.createGastoLogs = vi.fn(async () => []);
+
+            await service.crearGasto(7, "Luz", 100, null, "ARS", true, null, "EGRESO", OWNER, 0, [], null, false, true);
+
+            expect(gastosRepository.create).toHaveBeenCalledWith(
+                expect.objectContaining({ fixed_expense: true, variable_amount: true }),
+            );
         });
     });
 

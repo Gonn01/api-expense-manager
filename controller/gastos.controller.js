@@ -23,6 +23,7 @@ export class GastosController {
                 category_ids,
                 payment_entity_id,
                 postponed,
+                variable_amount,
             } = req.body;
             const { userId } = req.session;
 
@@ -44,7 +45,8 @@ export class GastosController {
                 payed_quotas,
                 category_ids,
                 payment_entity_id,
-                postponed
+                postponed,
+                variable_amount,
             );
             res.status(HttpStatus.CREATED).json({
                 message: "Gasto creado con éxito",
@@ -93,13 +95,13 @@ export class GastosController {
         try {
             const { id } = req.params;
             const {
-                name, amount, image_url, fixed_expense, type, category_ids, payed_quotas,
+                name, amount, image_url, fixed_expense, variable_amount, type, category_ids, payed_quotas,
                 number_of_quotas, currency_type, financial_entity_id,
             } = req.body ?? {};
             const { userId } = req.session;
 
             const response = await this.gastosService.update(id, userId, {
-                name, amount, image_url, fixed_expense, type, category_ids, payed_quotas,
+                name, amount, image_url, fixed_expense, variable_amount, type, category_ids, payed_quotas,
                 number_of_quotas, currency_type, financial_entity_id,
             });
 
@@ -222,8 +224,9 @@ export class GastosController {
             const direct = req.body?.direct === true || req.body?.direct === "true";
             const comment = req.body?.comment;
             const quotas = req.body?.quotas;
+            const amount = req.body?.amount;
 
-            const updated = await this.gastosService.settleQuota(id, userId, { direct, comment, quotas });
+            const updated = await this.gastosService.settleQuota(id, userId, { direct, comment, quotas, amount });
 
             res.json({
                 message: quotas > 1 ? "Cuotas pagadas con éxito" : "Cuota pagada con éxito",

@@ -36,6 +36,7 @@ const CATALOG = Object.freeze({
     INVALID_ID_LIST: { status: HttpStatus.BAD_REQUEST, message: "La lista de IDs de compra es inválida." },
     EXPENSE_ENTITY_NOT_EDITABLE: { status: HttpStatus.CONFLICT, message: "Este gasto no se puede mover a esa entidad." },
     EXPENSE_FIELD_NOT_EDITABLE: { status: HttpStatus.CONFLICT, message: "Ese dato del gasto no se puede cambiar." },
+    VARIABLE_AMOUNT_REQUIRED: { status: HttpStatus.BAD_REQUEST, message: "Es un gasto de monto variable: escribí cuánto pagaste." },
 
     ENTITY_NOT_FOUND: { status: HttpStatus.NOT_FOUND, message: "Entidad no encontrada" },
     FINANCIAL_ENTITY_NOT_FOUND: { status: HttpStatus.NOT_FOUND, message: "Entidad financiera no encontrada o eliminada" },

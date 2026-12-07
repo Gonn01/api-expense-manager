@@ -254,11 +254,21 @@ export class GastosRepository {
     return rows[0]?.count ?? 0;
   }
 
-  async update(id, { name, amount, image_url, fixed_expense, type, number_of_quotas, currency_type, financial_entity_id }) {
+  async update(id, {
+    name,
+    amount,
+    image_url,
+    fixed_expense,
+    variable_amount,
+    type,
+    number_of_quotas,
+    currency_type,
+    financial_entity_id,
+  }) {
     return await executeQuery(
       `UPDATE purchases
        SET name = $1, amount = $2, image_url = $3, fixed_expense = $4, type = $5,
-           number_of_quotas = $6, currency_type = $7, financial_entity_id = $8
+           number_of_quotas = $6, currency_type = $7, financial_entity_id = $8, variable_amount = $10
        WHERE id = $9 AND deleted = false
        RETURNING id`,
       [
@@ -271,6 +281,7 @@ export class GastosRepository {
         currency_type,
         financial_entity_id,
         id,
+        Boolean(fixed_expense) && Boolean(variable_amount),
       ]
     );
   }
@@ -355,6 +366,7 @@ export class GastosRepository {
     number_of_quotas,
     currency_type,
     fixed_expense,
+    variable_amount = false,
     image_url,
     type,
     status = ExpenseStatus.ACTIVE,
@@ -373,9 +385,9 @@ export class GastosRepository {
       `INSERT INTO purchases (
         financial_entity_id, name, amount, number_of_quotas,
         currency_type, fixed_expense, deleted, image_url, created_at, type,
-        status, shared_from_id, receiver_user_id, is_postponed
+        status, shared_from_id, receiver_user_id, is_postponed, variable_amount
       )
-      VALUES ($1,$2,$3,$4,$5,$6,false,$7,now(),$8,$9,$10,$11,$12)
+      VALUES ($1,$2,$3,$4,$5,$6,false,$7,now(),$8,$9,$10,$11,$12,$13)
       RETURNING *,
           0::int AS payed_quotas,
           CASE WHEN $4 > 0 THEN $3::numeric / $4 ELSE $3 END AS amount_per_quota,
@@ -394,6 +406,7 @@ export class GastosRepository {
         shared_from_id,
         receiver_user_id,
         Boolean(is_postponed),
+        Boolean(fixed_expense) && Boolean(variable_amount),
       ]
     );
   }
@@ -706,7 +719,7 @@ export class GastosRepository {
     return await executeQuery(
       `SELECT
           p.id, p.name, p.amount, p.number_of_quotas, p.currency_type, p.type,
-          p.fixed_expense, p.status, p.created_at, p.shared_from_id, p.financial_entity_id,
+          p.fixed_expense, p.variable_amount, p.status, p.created_at, p.shared_from_id, p.financial_entity_id,
           (SELECT COUNT(*) FROM purchases_movements WHERE purchase_id = p.id AND movement_type = 'PAYMENT')::int AS payed_quotas,
           CASE WHEN p.number_of_quotas > 0 THEN p.amount::numeric / p.number_of_quotas ELSE p.amount END AS amount_per_quota,
           u_sender.id AS sender_id,
@@ -736,7 +749,7 @@ export class GastosRepository {
     return await executeQuery(
       `SELECT
           p.id, p.name, p.amount, p.number_of_quotas, p.currency_type, p.type,
-          p.fixed_expense, p.created_at, p.financial_entity_id,
+          p.fixed_expense, p.variable_amount, p.created_at, p.financial_entity_id,
           fe.name AS entity_name,
           copy.id AS copy_id,
           copy.status AS copy_status,

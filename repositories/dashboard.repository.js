@@ -34,6 +34,7 @@ export class DashboardRepository {
                   'currency_type', g.currency_type,
                   'type', g.type,
                   'fixed_expense', g.fixed_expense,
+                  'variable_amount', g.variable_amount,
                   'is_postponed', g.is_postponed,
                   'is_favorite', g.is_favorite,
                   'created_at', g.created_at,

@@ -23,6 +23,7 @@ import {
     invalidField,
     parseAmount,
     parseCurrency,
+    parsePaidAmount,
     parsePaymentComment,
     parsePaymentQuotas,
     parseQuotas,
@@ -186,7 +187,12 @@ export class GastosService {
         }
     }
 
-    async errorDeMarcado(ids, userId) {
+    async montoDeMarcado(purchaseId, userId, amount) {
+        const [gasto] = await this.gastosRepository.getByIdsWithOwner([String(purchaseId)], userId);
+        return parsePaidAmount(amount, { variableAmount: Boolean(gasto?.variable_amount) });
+    }
+
+    async errorDeMarcado(ids, userId, amounts = new Map()) {
         const valid = [...new Set(ids.map(String))].filter((id) => /^\d+$/.test(id));
         if (!valid.length) return new Map();
         const rows = await this.gastosRepository.getByIdsWithOwner(valid, userId);
@@ -196,6 +202,9 @@ export class GastosService {
             else if (this.#isFullyPaid(gasto)) errores.set(Number(gasto.id), ErrorCode.EXPENSE_ALREADY_PAID);
             else if (gasto.is_postponed) errores.set(Number(gasto.id), ErrorCode.EXPENSE_POSTPONED);
             else if (this.#cuotasCubiertas(gasto)) errores.set(Number(gasto.id), ErrorCode.EXPENSE_QUOTAS_COVERED);
+            else if (gasto.variable_amount && amounts.get(Number(gasto.id)) == null) {
+                errores.set(Number(gasto.id), ErrorCode.VARIABLE_AMOUNT_REQUIRED);
+            }
         }
         return errores;
     }
@@ -379,6 +388,13 @@ export class GastosService {
             ? Boolean(input.fixed_expense)
             : Boolean(current.fixed_expense);
 
+        if (has("variable_amount") && input.variable_amount === true && !fixed_expense) {
+            throw invalidField("variable_amount", "Solo un gasto fijo puede tener monto variable.");
+        }
+        const variable_amount =
+            fixed_expense &&
+            (has("variable_amount") ? Boolean(input.variable_amount) : Boolean(current.variable_amount));
+
         let number_of_quotas = Number(current.number_of_quotas) || 0;
         if (has("number_of_quotas")) {
             number_of_quotas = parseQuotas(input.number_of_quotas, fixed_expense);
@@ -418,6 +434,7 @@ export class GastosService {
             type,
             currency_type,
             fixed_expense,
+            variable_amount,
             number_of_quotas,
             payed_quotas,
             financial_entity_id,
@@ -467,6 +484,7 @@ export class GastosService {
                     this.#modo(base.fixed_expense, base.number_of_quotas) !==
                     this.#modo(next.fixed_expense, next.number_of_quotas),
                 number_of_quotas: !ambosFijos && next.number_of_quotas !== base.number_of_quotas,
+                variable_amount: ambosFijos && next.variable_amount !== base.variable_amount,
                 financial_entity_id: String(next.financial_entity_id) !== String(base.financial_entity_id),
                 payed_quotas: next.payed_quotas !== undefined && next.payed_quotas !== paid,
             };
@@ -520,6 +538,10 @@ export class GastosService {
             const modoDespues = this.#modoLabel(next.fixed_expense, next.number_of_quotas);
             if (modoAntes !== modoDespues) {
                 changes.push(`Frecuencia: ${modoAntes} → ${modoDespues}`);
+            }
+            if (changed.variable_amount) {
+                const label = (variable) => (variable ? "Variable" : "Fijo");
+                changes.push(`Monto por pago: ${label(base.variable_amount)} → ${label(next.variable_amount)}`);
             }
             if (changed.financial_entity_id) {
                 changes.push(`Entidad: "${entidadActual?.name ?? "-"}" → "${entidadNueva.name}"`);
@@ -718,6 +740,7 @@ export class GastosService {
                 number_of_quotas: gasto.number_of_quotas,
                 currency_type: gasto.currency_type,
                 fixed_expense: gasto.fixed_expense,
+                variable_amount: gasto.variable_amount,
                 image_url: gasto.image_url,
                 type: oppositeExpenseType(gasto.type),
                 status: ExpenseStatus.PENDING_APPROVAL,
@@ -764,6 +787,7 @@ export class GastosService {
         number_of_quotas,
         currency_type,
         fixed_expense,
+        variable_amount = false,
         image_url,
         type,
         status,
@@ -779,6 +803,7 @@ export class GastosService {
             number_of_quotas,
             currency_type,
             fixed_expense,
+            variable_amount,
             image_url,
             type,
             status,
@@ -834,9 +859,14 @@ export class GastosService {
         payed_quotas = 0,
         category_ids = [],
         payment_entity_id = null,
-        postponed = false
+        postponed = false,
+        variable_amount = false,
     ) {
         fixed_expense = fixed_expense === true || fixed_expense === "true";
+        variable_amount = variable_amount === true || variable_amount === "true";
+        if (variable_amount && !fixed_expense) {
+            throw invalidField("variable_amount", "Solo un gasto fijo puede tener monto variable.");
+        }
         amount = parseAmount(amount);
         currency_type = parseCurrency(currency_type);
         number_of_quotas = fixed_expense && number_of_quotas == null
@@ -872,6 +902,7 @@ export class GastosService {
                 number_of_quotas,
                 currency_type,
                 fixed_expense,
+                variable_amount,
                 image_url,
                 type,
                 status: entidad[0].linked_user_id ? ExpenseStatus.PENDING_APPROVAL : ExpenseStatus.ACTIVE,
@@ -898,6 +929,7 @@ export class GastosService {
                     number_of_quotas,
                     currency_type,
                     fixed_expense,
+                    variable_amount,
                     image_url,
                     type: oppositeExpenseType(type),
                     status: ExpenseStatus.PENDING_APPROVAL,
@@ -919,6 +951,7 @@ export class GastosService {
                     number_of_quotas,
                     currency_type,
                     fixed_expense,
+                    variable_amount,
                     image_url,
                     type: oppositeType,
                     status: ExpenseStatus.ACTIVE,
@@ -997,7 +1030,7 @@ export class GastosService {
         });
     }
 
-    async settleQuota(purchase_id, userId, { direct = false, comment, quotas } = {}) {
+    async settleQuota(purchase_id, userId, { direct = false, comment, quotas, amount } = {}) {
         if (!/^\d+$/.test(String(purchase_id))) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
         const comentario = parsePaymentComment(comment);
         const cantidad = parsePaymentQuotas(quotas);
@@ -1011,6 +1044,10 @@ export class GastosService {
             this.#assertCuotasLibres(rows[0]);
 
             if (cantidad > 1) this.#assertCuotasSuficientes(rows[0], cantidad);
+            const montoPagado = parsePaidAmount(amount, {
+                variableAmount: Boolean(rows[0].variable_amount),
+                quotas: cantidad,
+            });
 
             if (session && !direct) {
                 if (cantidad > 1) {
@@ -1028,11 +1065,11 @@ export class GastosService {
                         "El comentario solo se puede agregar a un pago hecho fuera de una sesión de pago.",
                     );
                 }
-                await this.settlementRepository.upsertItem(session.id, purchase_id);
+                await this.settlementRepository.upsertItem(session.id, purchase_id, montoPagado);
                 return await this.#detalle(purchase_id, userId, { siblings });
             }
 
-            await this.#registrarPagos(rows[0], userId, cantidad, siblings, comentario);
+            await this.#registrarPagos(rows[0], userId, cantidad, siblings, comentario, montoPagado);
             await Promise.all([
                 this.gastosRepository.clearFavoriteIfFinalized(purchase_id),
                 session ? this.settlementRepository.removeItem(session.id, purchase_id) : null,
@@ -1041,7 +1078,7 @@ export class GastosService {
         });
     }
 
-    async effectSettlementBatch(purchaseIds, userId, paymentDate = new Date()) {
+    async effectSettlementBatch(purchaseIds, userId, paymentDate = new Date(), amounts = new Map()) {
         return this.tx(async () => {
             if (userId == null) throw customError(ErrorCode.NOT_AUTHORIZED);
             const ids = [...new Set(purchaseIds.map(String))].filter((id) => /^\d+$/.test(id));
@@ -1086,13 +1123,14 @@ export class GastosService {
                 }
 
                 const sibling = siblingById.get(id);
+                const monto = (gasto.variable_amount && amounts.get(Number(id))) || gasto.amount_per_quota;
 
                 if (!sibling) {
                     kept.push(Number(id));
                     logs.push({
                         gastoId: gasto.id,
                         movementType: MovementType.PAYMENT,
-                        amount: gasto.amount_per_quota,
+                        amount: monto,
                         paymentDate,
                     });
                     continue;
@@ -1114,7 +1152,7 @@ export class GastosService {
                 logs.push({
                     gastoId: gasto.id,
                     movementType: MovementType.PENDING_PAYMENT,
-                    amount: gasto.amount_per_quota,
+                    amount: monto,
                     paymentDate,
                     createdByUserId: userId,
                 });
@@ -1169,7 +1207,7 @@ export class GastosService {
         return sibling?.sibling_status === ExpenseStatus.PENDING_APPROVAL;
     }
 
-    async #registrarPagos(gasto, userId, cantidad, knownSiblings, comment = null) {
+    async #registrarPagos(gasto, userId, cantidad, knownSiblings, comment = null, montoPagado = null) {
         const desde = Date.now();
         const fechas = Array.from({ length: cantidad }, (_, i) => new Date(desde + i));
         const [sibling] =
@@ -1185,7 +1223,7 @@ export class GastosService {
             fechasDePago.map((paymentDate) => ({
                 gastoId: gasto.id,
                 movementType,
-                amount: gasto.amount_per_quota,
+                amount: montoPagado ?? gasto.amount_per_quota,
                 paymentDate,
                 createdByUserId,
                 comment,
@@ -1321,6 +1359,11 @@ export class GastosService {
 
                 if (gasto.is_postponed) {
                     failed.push({ id, reason: "Gasto postergado para la próxima sesión" });
+                    continue;
+                }
+
+                if (gasto.variable_amount) {
+                    failed.push({ id, reason: "Gasto de monto variable: se marca de a uno, con el monto pagado" });
                     continue;
                 }
 

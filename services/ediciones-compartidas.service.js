@@ -63,6 +63,7 @@ export class EdicionesCompartidasService {
             type: changes.type !== undefined,
             mode: cambiaModo,
             number_of_quotas: !fixed && changes.number_of_quotas !== undefined,
+            variable_amount: fixed && Boolean(gasto.fixed_expense) && changes.variable_amount !== undefined,
         };
         for (const [field, cambio] of Object.entries(cambiados)) {
             if (cambio && locks[field]) {

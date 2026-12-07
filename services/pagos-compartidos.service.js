@@ -68,13 +68,17 @@ export class PagosCompartidosService {
         return !copia.fixed_expense && (Number(copia.payed_quotas) || 0) >= Number(copia.number_of_quotas);
     }
 
+    #montoEnCopia(copia, pend) {
+        return copia.variable_amount && pend.amount != null ? pend.amount : copia.amount_per_quota;
+    }
+
     async #registrarPagoEnCopia(copia, pend, comment = pend.comment ?? null) {
         if (!copia || this.#copiaSaldada(copia)) return null;
 
         const [mirror] = await this.movementsRepository.createGastoLog(
             copia.id,
             MovementType.PAYMENT,
-            copia.amount_per_quota,
+            this.#montoEnCopia(copia, pend),
             pend.payment_date,
             pend.created_by_user_id,
             DETALLE_PAGO_CONFIRMADO,
@@ -103,7 +107,7 @@ export class PagosCompartidosService {
             logs.push({
                 gastoId: copia.id,
                 movementType: MovementType.PAYMENT,
-                amount: copia.amount_per_quota,
+                amount: this.#montoEnCopia(copia, pend),
                 paymentDate: pend.payment_date,
                 createdByUserId: pend.created_by_user_id,
                 detail: DETALLE_PAGO_CONFIRMADO,

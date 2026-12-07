@@ -54,7 +54,7 @@ describe("GastosController", () => {
             await controller.crear(req, res);
 
             expect(service.crearGasto).toHaveBeenCalledWith(
-                1, "Netflix", 15000, 12, "ARS", false, null, "EGRESO", 1, 0, undefined, undefined, undefined
+                1, "Netflix", 15000, 12, "ARS", false, null, "EGRESO", 1, 0, undefined, undefined, undefined, undefined
             );
             expect(res.status).toHaveBeenCalledWith(201);
             expect(res.json).toHaveBeenCalledWith({

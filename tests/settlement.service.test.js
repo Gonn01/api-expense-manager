@@ -19,7 +19,7 @@ describe("SettlementService: marcar gastos en la sesión", () => {
             addItems: vi.fn(),
             removeItems: vi.fn(),
         };
-        gastosService = { assertOwnedAll: vi.fn(async () => {}) };
+        gastosService = { assertOwnedAll: vi.fn(async () => {}), montoDeMarcado: vi.fn(async () => null) };
         service = new SettlementService({ settlementRepository, gastosService, runInTransaction: (fn) => fn() });
     });
 
@@ -30,7 +30,16 @@ describe("SettlementService: marcar gastos en la sesión", () => {
             await service.setItem(USER, 10, true);
 
             expect(gastosService.assertOwnedAll).toHaveBeenCalledWith([10], USER);
-            expect(settlementRepository.upsertItem).toHaveBeenCalledWith(SESSION.id, 10);
+            expect(settlementRepository.upsertItem).toHaveBeenCalledWith(SESSION.id, 10, null);
+        });
+
+        it("marca un gasto de monto variable con el monto escrito", async () => {
+            gastosService.montoDeMarcado.mockResolvedValue(4200);
+
+            await service.setItem(USER, 10, true, "4200");
+
+            expect(gastosService.montoDeMarcado).toHaveBeenCalledWith(10, USER, "4200");
+            expect(settlementRepository.upsertItem).toHaveBeenCalledWith(SESSION.id, 10, 4200);
         });
 
         it("no marca un gasto ajeno", async () => {
@@ -118,8 +127,28 @@ describe("SettlementService: marcar gastos en la sesión", () => {
             await service.finishSession(USER);
 
             expect(gastosService.effectSettlementBatch).toHaveBeenCalledTimes(1);
-            expect(gastosService.effectSettlementBatch).toHaveBeenCalledWith([10, 11], USER, expect.any(Date));
+            expect(gastosService.effectSettlementBatch).toHaveBeenCalledWith([10, 11], USER, expect.any(Date), new Map());
             expect(settlementRepository.upsertItems).toHaveBeenCalledWith(SESSION.id, [10, 11]);
+        });
+
+        it("paga los gastos de monto variable con el monto escrito al marcarlos", async () => {
+            settlementRepository.getSessionItems.mockResolvedValue([
+                { purchase_id: 10, amount: "4200.50" },
+                { purchase_id: 11, amount: null },
+            ]);
+            settlementRepository.getSnapshotSourceItems.mockResolvedValue([
+                { purchase_id: 10, amount_per_quota: "4200.50", currency_type: "ARS", type: "EGRESO", entity_id: 3, variable_amount: true },
+            ]);
+
+            const snapshot = await service.finishSession(USER);
+
+            expect(gastosService.effectSettlementBatch).toHaveBeenCalledWith(
+                [10, 11],
+                USER,
+                expect.any(Date),
+                new Map([[10, 4200.5]]),
+            );
+            expect(snapshot.items[0]).toMatchObject({ amount_per_quota: 4200.5, variable_amount: true });
         });
 
         it("guarda el resumen y cierra la sesión si hay gastos", async () => {
@@ -211,6 +240,7 @@ describe("SettlementService: pagos compartidos en el resumen", () => {
         gastosService = {
             assertOwnedAll: vi.fn(async () => {}),
             errorDeMarcado: vi.fn(async () => new Map()),
+            montoDeMarcado: vi.fn(async () => null),
             effectSettlementBatch: vi.fn(async () => ({
                 kept: [10, 11],
                 discarded: [],

@@ -119,9 +119,9 @@ export class SettlementService {
         };
     }
 
-    async #assertMarcables(ids, userId) {
+    async #assertMarcables(ids, userId, amounts) {
         if (!this.gastosService.errorDeMarcado) return;
-        const errores = await this.gastosService.errorDeMarcado(ids, userId);
+        const errores = await this.gastosService.errorDeMarcado(ids, userId, amounts);
         const [primero] = errores.values();
         if (primero) throw customError(primero);
     }
@@ -148,13 +148,15 @@ export class SettlementService {
         }
     }
 
-    async setItem(userId, purchaseId, checked) {
+    async setItem(userId, purchaseId, checked, amount = null) {
         return this.tx(async () => {
             const session = await this.#requireOpenSession(userId, { forUpdate: true });
             if (checked) {
                 await this.gastosService.assertOwnedAll([purchaseId], userId);
-                await this.#assertMarcables([purchaseId], userId);
-                await this.settlementRepository.upsertItem(session.id, purchaseId);
+                const monto = await this.gastosService.montoDeMarcado(purchaseId, userId, amount);
+                const amounts = monto == null ? new Map() : new Map([[Number(purchaseId), monto]]);
+                await this.#assertMarcables([purchaseId], userId, amounts);
+                await this.settlementRepository.upsertItem(session.id, purchaseId, monto);
             } else {
                 await this.settlementRepository.removeItem(session.id, purchaseId);
             }
@@ -205,6 +207,7 @@ export class SettlementService {
                     currency: r.currency_type,
                     type: r.type,
                     fixed_expense: r.fixed_expense,
+                    variable_amount: Boolean(r.variable_amount),
                     number_of_quotas: r.number_of_quotas ?? null,
                     quota_number: r.quota_number ?? null,
                     checked_at: r.checked_at,
@@ -323,10 +326,14 @@ export class SettlementService {
         const items = await this.settlementRepository.getSessionItems(sessionId);
         if (!items.length) return {};
 
+        const amounts = new Map(
+            items.filter((it) => it.amount != null).map((it) => [Number(it.purchase_id), Number(it.amount)]),
+        );
         const { kept, discarded, payments = {} } = await this.gastosService.effectSettlementBatch(
             items.map((it) => it.purchase_id),
             userId,
             new Date(),
+            amounts,
         );
 
         await Promise.all([

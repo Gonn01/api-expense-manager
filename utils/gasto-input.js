@@ -47,6 +47,19 @@ export const parseAmount = (value) => {
     return amount;
 };
 
+export const parsePaidAmount = (value, { variableAmount, quotas = 1 }) => {
+    const sent = value !== undefined && value !== null && value !== "";
+    if (!variableAmount) {
+        if (sent) throw invalidField("amount", "Solo un gasto fijo de monto variable admite el monto pagado.");
+        return null;
+    }
+    if (!sent) throw customError(ErrorCode.VARIABLE_AMOUNT_REQUIRED, { details: { field: "amount" } });
+    if (quotas > 1) {
+        throw invalidField("quotas", "Un gasto de monto variable se paga de a un período por vez.");
+    }
+    return parseAmount(value);
+};
+
 export const parseCurrency = (value) => {
     const currency = normalizeCurrency(value);
     if (!currency) throw invalidField("currency_type", "La moneda es inválida.");

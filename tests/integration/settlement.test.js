@@ -74,6 +74,50 @@ describe("sesión de pago", () => {
         expect(await paidQuotas(ana, otro)).toBe(1);
     });
 
+    it("un gasto fijo de monto variable se paga con el monto escrito al marcarlo", async () => {
+        const luz = await createExpense(ana, entity, {
+            name: "Luz",
+            amount: 1000,
+            number_of_quotas: 1,
+            fixed_expense: true,
+            variable_amount: true,
+        });
+        await ana.post("/settlement/session");
+
+        const sinMonto = await mark(ana, luz);
+        expect(sinMonto.status).toBe(400);
+        expect(sinMonto.code).toBe(ErrorCode.VARIABLE_AMOUNT_REQUIRED);
+
+        const bulk = await ana.put("/settlement/session/items", { purchase_ids: [luz], checked: true });
+        expect(bulk.data.items).toHaveLength(0);
+
+        await ana.put("/settlement/session/items", { purchase_id: luz, checked: true, amount: 1234.5 });
+        const marcados = (await ana.get("/settlement/session")).data.items;
+        expect(Number(marcados[0].amount)).toBe(1234.5);
+
+        const finished = await ana.post("/settlement/session/finish");
+
+        expect(finished.data.items[0]).toMatchObject({ amount_per_quota: 1234.5, variable_amount: true });
+        const [pago] = await executeQuery(
+            "SELECT amount FROM purchases_movements WHERE purchase_id = $1 AND movement_type = 'PAYMENT'",
+            [luz],
+        );
+        expect(Number(pago.amount)).toBe(1234.5);
+    });
+
+    it("el pago directo de un gasto de monto variable registra el monto escrito", async () => {
+        const gas = await createExpense(ana, entity, { name: "Gas", amount: 500, number_of_quotas: 1, fixed_expense: true, variable_amount: true });
+
+        const paid = await ana.post(`/gastos/${gas}/settle-quota`, { direct: true, amount: 812 });
+
+        expect(paid.status).toBe(200);
+        const [pago] = await executeQuery(
+            "SELECT amount FROM purchases_movements WHERE purchase_id = $1 AND movement_type = 'PAYMENT'",
+            [gas],
+        );
+        expect(Number(pago.amount)).toBe(812);
+    });
+
     it("descartar la sesión no registra pagos", async () => {
         const gasto = await createExpense(ana, entity);
         await ana.post("/settlement/session");

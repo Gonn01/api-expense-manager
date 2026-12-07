@@ -33,7 +33,7 @@ export class SettlementController {
     setItems = async (req, res) => {
         try {
             const { userId } = req.session;
-            const { purchase_id, purchase_ids, checked } = req.body;
+            const { purchase_id, purchase_ids, checked, amount } = req.body;
 
             if (typeof checked !== "boolean") {
                 return badRequest(res, "Debe enviar 'checked' (boolean)");
@@ -43,7 +43,7 @@ export class SettlementController {
             if (Array.isArray(purchase_ids)) {
                 data = await this.settlementService.setItemsBulk(userId, purchase_ids, checked);
             } else if (purchase_id !== undefined && purchase_id !== null) {
-                data = await this.settlementService.setItem(userId, Number(purchase_id), checked);
+                data = await this.settlementService.setItem(userId, Number(purchase_id), checked, amount);
             } else {
                 return badRequest(res, "Debe enviar 'purchase_id' o 'purchase_ids'");
             }

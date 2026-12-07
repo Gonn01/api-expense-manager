@@ -1,7 +1,15 @@
 import { ExpenseStatus } from "./enums.js";
 
 const ESTADOS_SIN_ACEPTAR = new Set([ExpenseStatus.PENDING_APPROVAL, ExpenseStatus.REJECTED]);
-const ESTRUCTURA = ["amount", "currency_type", "type", "mode", "number_of_quotas", "financial_entity_id"];
+const ESTRUCTURA = [
+    "amount",
+    "currency_type",
+    "type",
+    "mode",
+    "number_of_quotas",
+    "variable_amount",
+    "financial_entity_id",
+];
 
 export function computeEditLocks(gasto, { hasSibling = false, ignoreShared = false } = {}) {
     const paid = Number(gasto.payed_quotas) || 0;

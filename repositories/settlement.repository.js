@@ -25,7 +25,7 @@ export class SettlementRepository {
 
     async getSessionItems(sessionId) {
         return await executeQuery(
-            `SELECT purchase_id, quota_number, checked_at
+            `SELECT purchase_id, quota_number, checked_at, amount
              FROM settlement_session_items
              WHERE session_id = $1
              ORDER BY checked_at ASC`,
@@ -43,27 +43,30 @@ export class SettlementRepository {
         return rows.length > 0;
     }
 
-    async upsertItem(sessionId, purchaseId) {
-        return await this.upsertItems(sessionId, [purchaseId]);
+    async upsertItem(sessionId, purchaseId, amount = null) {
+        const amounts = amount == null ? new Map() : new Map([[Number(purchaseId), amount]]);
+        return await this.upsertItems(sessionId, [purchaseId], amounts);
     }
 
-    async upsertItems(sessionId, purchaseIds) {
+    async upsertItems(sessionId, purchaseIds, amounts = new Map()) {
         const ids = [...new Set(purchaseIds.map(Number))];
         if (!ids.length) return [];
-        const values = ids.map((_, i) => `($${i + 2}::int)`).join(", ");
+        const values = ids.map((_, i) => `($${i * 2 + 2}::int, $${i * 2 + 3}::numeric)`).join(", ");
         return await executeQuery(
-            `INSERT INTO settlement_session_items (session_id, purchase_id, quota_number)
+            `INSERT INTO settlement_session_items (session_id, purchase_id, quota_number, amount)
              SELECT $1::int, v.id,
                     (SELECT COUNT(*)::int FROM purchases_movements m
-                     WHERE m.purchase_id = v.id AND m.movement_type IN ('PAYMENT', 'PENDING_PAYMENT'))
-             FROM (VALUES ${values}) AS v(id)
+                     WHERE m.purchase_id = v.id AND m.movement_type IN ('PAYMENT', 'PENDING_PAYMENT')),
+                    v.amount
+             FROM (VALUES ${values}) AS v(id, amount)
              ON CONFLICT (session_id, purchase_id)
              DO UPDATE SET
                  quota_number = GREATEST(
                      COALESCE(settlement_session_items.quota_number, 0),
                      COALESCE(EXCLUDED.quota_number, 0)
-                 )`,
-            [sessionId, ...ids],
+                 ),
+                 amount = COALESCE(EXCLUDED.amount, settlement_session_items.amount)`,
+            [sessionId, ...ids.flatMap((id) => [id, amounts.get(id) ?? null])],
         );
     }
 
@@ -112,10 +115,11 @@ export class SettlementRepository {
                 p.currency_type,
                 p.type,
                 p.fixed_expense,
+                p.variable_amount,
                 p.number_of_quotas,
-                CASE WHEN p.number_of_quotas > 0
+                COALESCE(i.amount, CASE WHEN p.number_of_quotas > 0
                      THEN p.amount::numeric / p.number_of_quotas
-                     ELSE p.amount END AS amount_per_quota,
+                     ELSE p.amount END) AS amount_per_quota,
                 fe.id   AS entity_id,
                 fe.name AS entity_name,
                 COALESCE((
