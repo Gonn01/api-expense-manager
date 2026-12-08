@@ -77,6 +77,9 @@ const CATALOG = Object.freeze({
     NO_OPEN_SESSION: { status: HttpStatus.BAD_REQUEST, message: "No hay una sesión de pago abierta" },
     SETTLEMENT_EMPTY: { status: HttpStatus.CONFLICT, message: "Marcá al menos un gasto para terminar la sesión de pago, o descartala." },
     SNAPSHOT_NOT_FOUND: { status: HttpStatus.NOT_FOUND, message: "Snapshot no encontrado" },
+    PARTIAL_PAYMENT_NOTHING_TO_PAY: { status: HttpStatus.CONFLICT, message: "Esa entidad no tiene gastos para pagar en esa moneda." },
+    PARTIAL_PAYMENT_NOT_LESS: { status: HttpStatus.BAD_REQUEST, message: "Lo pagado tiene que ser menor que el total marcado de la entidad: si pagaste todo, no es un pago parcial." },
+    PARTIAL_PAYMENT_SHARED: { status: HttpStatus.CONFLICT, message: "El pago parcial no está disponible en una entidad vinculada ni con gastos compartidos marcados." },
 
     NOTIFICATION_NOT_FOUND: { status: HttpStatus.NOT_FOUND, message: "Notificación no encontrada" },
     NOTIFICATION_WITHOUT_ACTION: { status: HttpStatus.CONFLICT, message: "Esta notificación no tiene nada para responder." },

@@ -3,6 +3,7 @@ import { MovementType } from "../utils/enums.js";
 import { withTransaction, bestEffort } from "../db.js";
 import { pageSize, takePage } from "../utils/pagination.js";
 import { logRed } from "../utils/logs-custom.js";
+import { parsePartialPayment, roundMoney } from "../utils/pago-parcial-input.js";
 
 const ESTADOS_CONFIRMADOS = new Set(["aprobado", "pagado", "reversion_pendiente"]);
 const UNIQUE_VIOLATION = "23505";
@@ -29,23 +30,39 @@ function normalizeSnapshot(row) {
         ...row,
         totals: parseJson(row.totals, { byCurrency: {}, entities: 0, items: 0 }),
         items: parseJson(row.items, []),
+        partials: parseJson(row.partials, []),
     };
 }
 
-function buildTotals(items) {
+function buildTotals(items, partials = []) {
     const byCurrency = {};
     const entities = new Set();
+    const bucketOf = (currency) => (byCurrency[currency] ??= { egreso: 0, ingreso: 0, remanente: 0, count: 0 });
 
     for (const it of items) {
         if (it.entity_id != null) entities.add(it.entity_id);
 
-        const bucket = (byCurrency[it.currency] ??= { egreso: 0, ingreso: 0, count: 0 });
+        const bucket = bucketOf(it.currency);
         bucket.count += 1;
         if (it.type === "INGRESO") bucket.ingreso += it.amount_per_quota;
         else bucket.egreso += it.amount_per_quota;
     }
 
+    for (const partial of partials) {
+        const bucket = bucketOf(partial.currency);
+        bucket.remanente = roundMoney(bucket.remanente + partial.remainder_amount);
+    }
+
     return { byCurrency, entities: entities.size, items: items.length };
+}
+
+function toPartial(row) {
+    return {
+        entity_id: Number(row.entity_id),
+        currency: row.currency,
+        paid_amount: Number(row.paid_amount),
+        remainder_name: row.remainder_name,
+    };
 }
 
 function paymentStatus(item, movement) {
@@ -110,7 +127,10 @@ export class SettlementService {
             payment_status: paymentStatus(it, byId.get(String(it.movement_id))),
         }));
 
-        const confirmed = buildTotals(withStatus.filter((it) => isConfirmed(it.payment_status)));
+        const confirmed = buildTotals(
+            withStatus.filter((it) => isConfirmed(it.payment_status)),
+            Array.isArray(snapshot.partials) ? snapshot.partials : [],
+        );
 
         return {
             ...snapshot,
@@ -126,22 +146,28 @@ export class SettlementService {
         if (primero) throw customError(primero);
     }
 
+    async #estado(session) {
+        const [items, partials] = await Promise.all([
+            this.settlementRepository.getSessionItems(session.id),
+            this.settlementRepository.getPartials(session.id),
+        ]);
+        return { session, items, partials: partials.map(toPartial) };
+    }
+
     async getSession(userId) {
         const session = await this.settlementRepository.getOpenSession(userId);
         if (!session) return null;
-        const items = await this.settlementRepository.getSessionItems(session.id);
-        return { session, items };
+        return this.#estado(session);
     }
 
     async startSession(userId, canRetry = true) {
         const existing = await this.settlementRepository.getOpenSession(userId);
         if (existing) {
-            const items = await this.settlementRepository.getSessionItems(existing.id);
-            return { session: existing, items, alreadyOpen: true };
+            return { ...(await this.#estado(existing)), alreadyOpen: true };
         }
         try {
             const session = await this.settlementRepository.createSession(userId);
-            return { session, items: [], alreadyOpen: false };
+            return { session, items: [], partials: [], alreadyOpen: false };
         } catch (err) {
             if (canRetry && err?.code === UNIQUE_VIOLATION) return this.startSession(userId, false);
             throw err;
@@ -160,8 +186,7 @@ export class SettlementService {
             } else {
                 await this.settlementRepository.removeItem(session.id, purchaseId);
             }
-            const items = await this.settlementRepository.getSessionItems(session.id);
-            return { session, items };
+            return this.#estado(session);
         });
     }
 
@@ -181,9 +206,55 @@ export class SettlementService {
                     await this.settlementRepository.removeItems(session.id, ids);
                 }
             }
-            const items = await this.settlementRepository.getSessionItems(session.id);
-            return { session, items };
+            return this.#estado(session);
         });
+    }
+
+    async setPartial(userId, body) {
+        const { entityId, currency, amount, name } = parsePartialPayment(body);
+        return this.tx(async () => {
+            const session = await this.#requireOpenSession(userId, { forUpdate: true });
+            const entity = await this.settlementRepository.getOwnedEntity(entityId, userId);
+            if (!entity) throw customError(ErrorCode.ENTITY_NOT_FOUND);
+
+            if (amount == null) {
+                await this.settlementRepository.removePartial(session.id, entityId, currency);
+                return this.#estado(session);
+            }
+
+            if (entity.linked_user_id != null) throw customError(ErrorCode.PARTIAL_PAYMENT_SHARED);
+            await this.#marcarRestoDeLaEntidad(session.id, userId, entityId, currency);
+            const candidates = await this.settlementRepository.getPartialCandidates(session.id, entityId, currency);
+            if (!candidates.length) throw customError(ErrorCode.PARTIAL_PAYMENT_NOTHING_TO_PAY);
+            if (candidates.some((c) => c.shared)) throw customError(ErrorCode.PARTIAL_PAYMENT_SHARED);
+
+            const total = roundMoney(candidates.reduce((sum, c) => sum + Number(c.amount), 0));
+            if (amount >= total) {
+                throw customError(ErrorCode.PARTIAL_PAYMENT_NOT_LESS, { details: { field: "amount", total } });
+            }
+
+            await this.settlementRepository.upsertPartial(session.id, {
+                entityId,
+                currency,
+                paidAmount: amount,
+                remainderName: name,
+            });
+            return this.#estado(session);
+        });
+    }
+
+    async #marcarRestoDeLaEntidad(sessionId, userId, entityId, currency) {
+        const rows = await this.settlementRepository.getPartialUnmarked(sessionId, entityId, currency);
+        if (!rows.length) return;
+        const estimates = new Map(
+            rows.filter((r) => r.variable_amount).map((r) => [Number(r.purchase_id), roundMoney(r.estimate)]),
+        );
+        const ids = rows.map((r) => Number(r.purchase_id));
+        const errores = this.gastosService.errorDeMarcado
+            ? await this.gastosService.errorDeMarcado(ids, userId, estimates)
+            : new Map();
+        const marcables = ids.filter((id) => !errores.has(id));
+        if (marcables.length) await this.settlementRepository.upsertItems(sessionId, marcables, estimates);
     }
 
     async finishSession(userId) {
@@ -219,7 +290,8 @@ export class SettlementService {
                 };
             });
 
-            const totals = buildTotals(items);
+            const partials = await this.#aplicarPagosParciales(session.id, items);
+            const totals = buildTotals(items, partials);
             const finishedAt = new Date();
             const month = finishedAt.toISOString().slice(0, 7);
 
@@ -231,6 +303,7 @@ export class SettlementService {
                 finishedAt,
                 totals,
                 items,
+                partials,
             });
 
             const [, liberados] = await Promise.all([
@@ -318,6 +391,48 @@ export class SettlementService {
         const session = await this.settlementRepository.getOpenSession(userId, options);
         if (!session) throw customError(ErrorCode.SETTLEMENT_REQUIRED, { message: "No hay una sesión de pago abierta" });
         return session;
+    }
+
+    async #aplicarPagosParciales(sessionId, items) {
+        const rows = await this.settlementRepository.getPartials(sessionId);
+        const partials = [];
+        for (const row of rows) {
+            const pagados = items.filter(
+                (it) =>
+                    String(it.entity_id) === String(row.entity_id) &&
+                    it.currency === row.currency &&
+                    it.type !== "INGRESO" &&
+                    it.movement_id != null,
+            );
+            if (!pagados.length) continue;
+            if (row.linked_user_id != null || pagados.some((it) => it.shared)) {
+                throw customError(ErrorCode.PARTIAL_PAYMENT_SHARED);
+            }
+
+            const total = roundMoney(pagados.reduce((sum, it) => sum + it.amount_per_quota, 0));
+            const paid = roundMoney(row.paid_amount);
+            const remainder = roundMoney(total - paid);
+            if (remainder <= 0) continue;
+
+            const gasto = await this.gastosService.crearRemanente({
+                entityId: row.entity_id,
+                name: row.remainder_name,
+                amount: remainder,
+                currency: row.currency,
+                sessionId,
+            });
+            partials.push({
+                entity_id: Number(row.entity_id),
+                entity_name: row.entity_name,
+                currency: row.currency,
+                total_amount: total,
+                paid_amount: paid,
+                remainder_amount: remainder,
+                remainder_purchase_id: Number(gasto.id),
+                remainder_name: row.remainder_name,
+            });
+        }
+        return partials;
     }
 
     async #effectMarkedPayments(userId, sessionId) {

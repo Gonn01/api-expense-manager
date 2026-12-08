@@ -145,6 +145,10 @@ export class UserRepository {
             `DELETE FROM settlement_session_items
              WHERE session_id IN (SELECT id FROM settlement_sessions WHERE user_id = $1)
                 OR purchase_id IN (${OWN_PURCHASES})`,
+            `DELETE FROM settlement_session_partials
+             WHERE session_id IN (SELECT id FROM settlement_sessions WHERE user_id = $1)`,
+            `UPDATE purchases SET remainder_of_session_id = NULL
+             WHERE remainder_of_session_id IN (SELECT id FROM settlement_sessions WHERE user_id = $1)`,
             `DELETE FROM settlement_sessions WHERE user_id = $1`,
             `DELETE FROM settlement_snapshots WHERE user_id = $1`,
             `DELETE FROM purchases_categories

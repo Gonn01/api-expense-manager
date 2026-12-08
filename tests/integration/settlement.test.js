@@ -1,8 +1,10 @@
+import bcrypt from "bcrypt";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
     countMovements,
     createEntity,
     createExpense,
+    createSharedExpense,
     createUser,
     executeQuery,
     paidQuotas,
@@ -388,5 +390,174 @@ describe("sesión de pago", () => {
 
         expect(response).toMatchObject({ status: 409, code: ErrorCode.SETTLEMENT_REQUIRED });
         expect(await countMovements(gasto, "PAYMENT")).toBe(0);
+    });
+});
+
+describe("pago parcial de una entidad", () => {
+    const parcial = (user, body) => user.put("/settlement/session/partials", body);
+
+    it("paga las cuotas completas y deja el resto en un gasto nuevo de la entidad con la sesión", async () => {
+        const uno = await createExpense(ana, entity, { name: "Uno", amount: 600, number_of_quotas: 1 });
+        const dos = await createExpense(ana, entity, { name: "Dos", amount: 1200, number_of_quotas: 3 });
+        await ana.post("/settlement/session");
+        await mark(ana, uno);
+        await mark(ana, dos);
+
+        const saved = await parcial(ana, { entity_id: entity, currency: "ARS", amount: 700, name: "Saldo Banco" });
+        expect(saved.status).toBe(200);
+        expect(saved.data.partials).toEqual([
+            { entity_id: entity, currency: "ARS", paid_amount: 700, remainder_name: "Saldo Banco" },
+        ]);
+
+        const finished = await ana.post("/settlement/session/finish");
+
+        expect(finished.status).toBe(200);
+        expect(await paidQuotas(ana, uno)).toBe(1);
+        expect(await paidQuotas(ana, dos)).toBe(1);
+        expect(finished.data.totals.byCurrency.ARS).toMatchObject({ egreso: 1000, remanente: 300 });
+        const [partial] = finished.data.partials;
+        expect(partial).toMatchObject({ entity_id: entity, total_amount: 1000, paid_amount: 700, remainder_amount: 300 });
+
+        const remanente = await ana.get(`/gastos/${partial.remainder_purchase_id}`);
+        expect(remanente.data).toMatchObject({
+            name: "Saldo Banco",
+            financial_entity_id: String(entity),
+            number_of_quotas: "1",
+            currency_type: "ARS",
+            type: "EGRESO",
+            fixed_expense: false,
+            remainder_of_session_id: finished.data.session_id,
+        });
+        expect(Number(remanente.data.amount)).toBe(300);
+        expect(remanente.data.remainder_snapshot.id).toBe(finished.data.id);
+
+        const snapshot = await ana.get(`/settlement/snapshots/${finished.data.id}`);
+        expect(snapshot.data.partials).toHaveLength(1);
+    });
+
+    it("sin nada marcado, marca los egresos de la entidad y toma el total de todos", async () => {
+        const uno = await createExpense(ana, entity, { amount: 600, number_of_quotas: 1 });
+        const luz = await createExpense(ana, entity, {
+            name: "Luz",
+            amount: 400,
+            number_of_quotas: 1,
+            fixed_expense: true,
+            variable_amount: true,
+        });
+        const cobro = await createExpense(ana, entity, { amount: 50, number_of_quotas: 1, type: "INGRESO" });
+        await ana.post("/settlement/session");
+
+        const saved = await parcial(ana, { entity_id: entity, currency: "ARS", amount: 900, name: "Saldo" });
+
+        expect(saved.status).toBe(200);
+        const marcados = new Map(saved.data.items.map((it) => [Number(it.purchase_id), it]));
+        expect([...marcados.keys()].sort()).toEqual([uno, luz].sort());
+        expect(Number(marcados.get(luz).amount)).toBe(400);
+        expect(marcados.has(cobro)).toBe(false);
+
+        const finished = await ana.post("/settlement/session/finish");
+        expect(finished.data.partials[0]).toMatchObject({ total_amount: 1000, paid_amount: 900, remainder_amount: 100 });
+    });
+
+    it("al desmarcar todos los egresos de la entidad se quita su pago parcial", async () => {
+        const uno = await createExpense(ana, entity, { amount: 600, number_of_quotas: 1 });
+        const dos = await createExpense(ana, entity, { amount: 400, number_of_quotas: 1 });
+        await ana.post("/settlement/session");
+        await parcial(ana, { entity_id: entity, currency: "ARS", amount: 700, name: "Saldo" });
+
+        const parcialmente = await ana.put("/settlement/session/items", { purchase_ids: [uno], checked: false });
+        expect(parcialmente.data.partials).toHaveLength(1);
+
+        const revertido = await ana.put("/settlement/session/items", { purchase_ids: [dos], checked: false });
+        expect(revertido.data.items).toEqual([]);
+        expect(revertido.data.partials).toEqual([]);
+
+        await mark(ana, uno);
+        const finished = await ana.post("/settlement/session/finish");
+        expect(finished.data.partials).toEqual([]);
+        expect(finished.data.totals.byCurrency.ARS.remanente).toBe(0);
+    });
+
+    it("al borrar el último egreso marcado de la entidad se quita su pago parcial", async () => {
+        const uno = await createExpense(ana, entity, { amount: 600, number_of_quotas: 1 });
+        await ana.post("/settlement/session");
+        await parcial(ana, { entity_id: entity, currency: "ARS", amount: 100, name: "Saldo" });
+
+        await ana.delete(`/gastos/${uno}`);
+
+        const session = await ana.get("/settlement/session");
+        expect(session.data.partials).toEqual([]);
+    });
+
+    it("rechaza una entidad sin egresos para pagar", async () => {
+        await createExpense(ana, entity, { amount: 50, number_of_quotas: 1, type: "INGRESO" });
+        await ana.post("/settlement/session");
+
+        const response = await parcial(ana, { entity_id: entity, currency: "ARS", amount: 10, name: "Saldo" });
+
+        expect(response).toMatchObject({ status: 409, code: ErrorCode.PARTIAL_PAYMENT_NOTHING_TO_PAY });
+        const session = await ana.get("/settlement/session");
+        expect(session.data.items).toEqual([]);
+    });
+
+    it("rechaza un monto que cubre el total marcado", async () => {
+        const uno = await createExpense(ana, entity, { amount: 600, number_of_quotas: 1 });
+        await ana.post("/settlement/session");
+        await mark(ana, uno);
+
+        const response = await parcial(ana, { entity_id: entity, currency: "ARS", amount: 600, name: "Saldo" });
+
+        expect(response).toMatchObject({ status: 400, code: ErrorCode.PARTIAL_PAYMENT_NOT_LESS });
+    });
+
+    it("no se permite en una entidad ajena", async () => {
+        const uno = await createExpense(ana, entity, { amount: 600, number_of_quotas: 1 });
+        await ana.post("/settlement/session");
+        await mark(ana, uno);
+        await beto.post("/settlement/session");
+
+        const response = await parcial(beto, { entity_id: entity, currency: "ARS", amount: 100, name: "Saldo" });
+
+        expect(response).toMatchObject({ status: 404, code: ErrorCode.ENTITY_NOT_FOUND });
+    });
+
+    it("no se permite con un gasto compartido marcado", async () => {
+        const { ownerEntity, ownerExpense } = await createSharedExpense(ana, beto, { amount: 600, number_of_quotas: 1 });
+        await executeQuery("UPDATE financial_entities SET linked_user_id = NULL WHERE id = $1", [ownerEntity]);
+        await ana.post("/settlement/session");
+        await mark(ana, ownerExpense);
+
+        const response = await parcial(ana, { entity_id: ownerEntity, currency: "ARS", amount: 100, name: "Saldo" });
+
+        expect(response).toMatchObject({ status: 409, code: ErrorCode.PARTIAL_PAYMENT_SHARED });
+    });
+
+    it("descartar la sesión borra el pago parcial", async () => {
+        const uno = await createExpense(ana, entity, { amount: 600, number_of_quotas: 1 });
+        await ana.post("/settlement/session");
+        await mark(ana, uno);
+        await parcial(ana, { entity_id: entity, currency: "ARS", amount: 100, name: "Saldo" });
+
+        await ana.delete("/settlement/session");
+
+        const [row] = await executeQuery("SELECT count(*)::int AS total FROM settlement_session_partials");
+        expect(row.total).toBe(0);
+    });
+
+    it("eliminar la cuenta borra los pagos parciales y suelta los remanentes", async () => {
+        const uno = await createExpense(ana, entity, { amount: 600, number_of_quotas: 1 });
+        await ana.post("/settlement/session");
+        await mark(ana, uno);
+        await parcial(ana, { entity_id: entity, currency: "ARS", amount: 100, name: "Saldo" });
+        await ana.post("/settlement/session/finish");
+        await ana.post("/settlement/session");
+        await mark(ana, uno);
+
+        await executeQuery("UPDATE users SET password = $2 WHERE id = $1", [ana.id, await bcrypt.hash("secreta123", 4)]);
+        const response = await ana.delete("/user", { password: "secreta123" });
+
+        expect(response.status).toBe(200);
+        const [row] = await executeQuery("SELECT count(*)::int AS total FROM purchases WHERE remainder_of_session_id IS NOT NULL");
+        expect(row.total).toBe(0);
     });
 });

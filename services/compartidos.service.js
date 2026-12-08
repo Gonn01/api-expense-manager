@@ -3,6 +3,14 @@ import { triggerCompartidos } from "../utils/pusher.js";
 import { customError, ErrorCode } from "../utils/errors.js";
 import { logRed } from "../utils/logs-custom.js";
 import { withTransaction, bestEffort } from "../db.js";
+import { computeEditLocks } from "../utils/gasto-edit-locks.js";
+
+const conDatosDeEdicion = (emitido) => ({
+    ...emitido,
+    edit_locks: computeEditLocks(emitido),
+    shared_edit_locks: null,
+    shared_partner_name: emitido.receiver_name ?? null,
+});
 
 export class CompartidosService {
     constructor({
@@ -44,7 +52,7 @@ export class CompartidosService {
             else reversiones.porConfirmar.push(r);
         }
 
-        return { recibidos, emitidos, pagos, reversiones, ediciones };
+        return { recibidos, emitidos: emitidos.map(conDatosDeEdicion), pagos, reversiones, ediciones };
     }
 
     async solicitarEdicion(gastoId, userId, input) {
@@ -229,6 +237,10 @@ export class CompartidosService {
     }
 
     async #rechazadoDelEmisor(gastoId, userId) {
+        return this.#sinAceptarDelEmisor(gastoId, userId, ExpenseStatus.REJECTED, ErrorCode.SHARED_EXPENSE_NOT_REJECTED);
+    }
+
+    async #sinAceptarDelEmisor(gastoId, userId, estado, errorCode) {
         if (!/^\d+$/.test(String(gastoId))) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
 
         const [originalRows, copyRows] = await Promise.all([
@@ -251,9 +263,7 @@ export class CompartidosService {
         ]);
         if (!original) throw customError(ErrorCode.EXPENSE_NOT_FOUND);
         if (!copy) throw customError(ErrorCode.NO_LINKED_SHARED_EXPENSE);
-        if (copy.status !== ExpenseStatus.REJECTED || original.status !== ExpenseStatus.REJECTED) {
-            throw customError(ErrorCode.SHARED_EXPENSE_NOT_REJECTED);
-        }
+        if (copy.status !== estado || original.status !== estado) throw customError(errorCode);
 
         return { original, copy, entidad };
     }
@@ -288,6 +298,44 @@ export class CompartidosService {
                 this.movementsRepository.createGastoLog(original.id, MovementType.DELETE),
                 triggerCompartidos(copy.receiver_user_id, PusherEvent.COMPARTIDO_DESCARTADO, { gastoId: copy.id, ...aviso }),
                 triggerCompartidos(userId, PusherEvent.COMPARTIDO_DESCARTADO, { gastoId: original.id, ...aviso }),
+            ]);
+
+            await this.#logBaja(original.financial_entity_id, original.name);
+
+            return { id: original.id };
+        });
+    }
+
+    async retirar(gastoId, userId) {
+        return this.tx(async () => {
+            const { original, copy } = await this.#sinAceptarDelEmisor(
+                gastoId,
+                userId,
+                ExpenseStatus.PENDING_APPROVAL,
+                ErrorCode.EXPENSE_NOT_PENDING_APPROVAL,
+            );
+            const [pendientes, [actor]] = await Promise.all([
+                this.movementsRepository.getPendingPaymentsByPurchases([original.id]),
+                this.gastosRepository.getUserName(userId),
+            ]);
+            const aviso = { actorId: userId, actorName: actor?.name ?? null, gastoName: original.name };
+
+            await Promise.all([
+                this.gastosRepository.deleteMany([original.id, copy.id]),
+                this.movementsRepository.createGastoLogs(
+                    [original.id, copy.id].map((id) => ({
+                        gastoId: id,
+                        movementType: MovementType.DELETE,
+                        createdByUserId: userId,
+                    })),
+                ),
+                this.movementsRepository.closePendingPayments(
+                    pendientes.map((pend) => pend.id),
+                    MovementType.PAYMENT_WITHDRAWN,
+                ),
+                this.settlementRepository?.removeFromOpenSessions([original.id]),
+                triggerCompartidos(copy.receiver_user_id, PusherEvent.COMPARTIDO_RETIRADO, { gastoId: copy.id, ...aviso }),
+                triggerCompartidos(userId, PusherEvent.COMPARTIDO_RETIRADO, { gastoId: original.id, ...aviso }),
             ]);
 
             await this.#logBaja(original.financial_entity_id, original.name);

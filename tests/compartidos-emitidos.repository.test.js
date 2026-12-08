@@ -48,3 +48,20 @@ describe("GastosRepository.getCompartidosEmitidos: qué gastos enviados devuelve
         expect(apareceEnEnviados("ACTIVE", "ACTIVE")).toBe(false);
     });
 });
+
+describe("GastosRepository.getCompartidosEmitidos: datos para editar sin pedir el gasto", () => {
+    let sql;
+
+    beforeAll(async () => {
+        executeQuery.mockClear();
+        await new GastosRepository().getCompartidosEmitidos(USER);
+        [sql] = executeQuery.mock.calls[0];
+    });
+
+    it("trae el estado, la imagen, las cuotas pagadas y las categorías del gasto", () => {
+        expect(sql).toMatch(/p\.status, p\.shared_from_id, p\.image_url/);
+        expect(sql).toMatch(/AS payed_quotas/);
+        expect(sql).toMatch(/AS pending_quotas/);
+        expect(sql).toMatch(/AS categories/);
+    });
+});

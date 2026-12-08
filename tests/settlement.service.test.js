@@ -14,6 +14,7 @@ describe("SettlementService: marcar gastos en la sesión", () => {
         settlementRepository = {
             getOpenSession: vi.fn(async () => SESSION),
             getSessionItems: vi.fn(async () => []),
+            getPartials: vi.fn(async () => []),
             upsertItem: vi.fn(),
             removeItem: vi.fn(),
             addItems: vi.fn(),
@@ -224,6 +225,7 @@ describe("SettlementService: pagos compartidos en el resumen", () => {
         settlementRepository = {
             getOpenSession: vi.fn(async () => SESSION),
             getSessionItems: vi.fn(async () => [{ purchase_id: 10 }, { purchase_id: 11 }]),
+            getPartials: vi.fn(async () => []),
             upsertItem: vi.fn(),
             addItems: vi.fn(),
             removeItems: vi.fn(),
@@ -448,5 +450,244 @@ describe("SettlementService: historial para gráficos", () => {
         await service.getChartHistory(USER, { limit: 500 });
 
         expect(settlementRepository.listSnapshotsForCharts).toHaveBeenCalledWith(USER, { limit: 25, before: null });
+    });
+});
+
+describe("SettlementService: pago parcial de una entidad", () => {
+    let settlementRepository;
+    let gastosService;
+    let service;
+
+    const ENTIDAD = { id: 3, name: "Visa", linked_user_id: null };
+    const PARCIAL = {
+        entity_id: 3,
+        currency: "ARS",
+        paid_amount: "800",
+        remainder_name: "Remanente Visa",
+        entity_name: "Visa",
+        linked_user_id: null,
+    };
+    const fuente = (overrides = {}) => ({
+        purchase_id: 10,
+        amount_per_quota: "600",
+        currency_type: "ARS",
+        type: "EGRESO",
+        entity_id: 3,
+        entity_name: "Visa",
+        ...overrides,
+    });
+
+    beforeEach(() => {
+        settlementRepository = {
+            getOpenSession: vi.fn(async () => SESSION),
+            getSessionItems: vi.fn(async () => [{ purchase_id: 10 }, { purchase_id: 11 }]),
+            getPartials: vi.fn(async () => []),
+            getOwnedEntity: vi.fn(async () => ENTIDAD),
+            getPartialUnmarked: vi.fn(async () => []),
+            getPartialCandidates: vi.fn(async () => [
+                { purchase_id: 10, amount: "600", shared: false },
+                { purchase_id: 11, amount: "400", shared: false },
+            ]),
+            upsertPartial: vi.fn(),
+            removePartial: vi.fn(),
+            removeItems: vi.fn(),
+            upsertItems: vi.fn(),
+            getSnapshotSourceItems: vi.fn(async () => [fuente(), fuente({ purchase_id: 11, amount_per_quota: "400" })]),
+            insertSnapshot: vi.fn(async (data) => ({ id: 1, ...data })),
+            finishSession: vi.fn(),
+            releasePostponedForUser: vi.fn(),
+        };
+        gastosService = {
+            effectSettlementBatch: vi.fn(async () => ({
+                kept: [10, 11],
+                discarded: [],
+                payments: {
+                    10: { movement_id: 70, shared: false, role: "pago" },
+                    11: { movement_id: 71, shared: false, role: "pago" },
+                },
+            })),
+            crearRemanente: vi.fn(async () => ({ id: 99 })),
+            errorDeMarcado: vi.fn(async () => new Map()),
+        };
+        service = new SettlementService({ settlementRepository, gastosService, runInTransaction: (fn) => fn() });
+    });
+
+    const cuerpo = (overrides = {}) => ({
+        entity_id: 3,
+        currency: "ars",
+        amount: "800",
+        name: "  Remanente Visa  ",
+        ...overrides,
+    });
+
+    describe("setPartial", () => {
+        it("guarda lo pagado y el nombre del remanente", async () => {
+            settlementRepository.getPartials.mockResolvedValue([PARCIAL]);
+
+            const result = await service.setPartial(USER, cuerpo());
+
+            expect(settlementRepository.getPartialCandidates).toHaveBeenCalledWith(SESSION.id, 3, "ARS");
+            expect(settlementRepository.upsertPartial).toHaveBeenCalledWith(SESSION.id, {
+                entityId: 3,
+                currency: "ARS",
+                paidAmount: 800,
+                remainderName: "Remanente Visa",
+            });
+            expect(result.partials).toEqual([
+                { entity_id: 3, currency: "ARS", paid_amount: 800, remainder_name: "Remanente Visa" },
+            ]);
+        });
+
+        it("marca los egresos de la entidad que faltan, con el monto estimado en los variables", async () => {
+            settlementRepository.getPartialUnmarked.mockResolvedValue([
+                { purchase_id: 12, variable_amount: false, estimate: "250" },
+                { purchase_id: 13, variable_amount: true, estimate: "120.555" },
+                { purchase_id: 14, variable_amount: false, estimate: "90" },
+            ]);
+            gastosService.errorDeMarcado.mockResolvedValue(new Map([[14, ErrorCode.EXPENSE_ALREADY_PAID]]));
+
+            await service.setPartial(USER, cuerpo());
+
+            const estimados = new Map([[13, 120.56]]);
+            expect(gastosService.errorDeMarcado).toHaveBeenCalledWith([12, 13, 14], USER, estimados);
+            expect(settlementRepository.upsertItems).toHaveBeenCalledWith(SESSION.id, [12, 13], estimados);
+            expect(settlementRepository.getPartialCandidates).toHaveBeenCalledWith(SESSION.id, 3, "ARS");
+        });
+
+        it("sin monto quita el pago parcial y no marca nada", async () => {
+            await service.setPartial(USER, cuerpo({ amount: null, name: undefined }));
+
+            expect(settlementRepository.removePartial).toHaveBeenCalledWith(SESSION.id, 3, "ARS");
+            expect(settlementRepository.upsertPartial).not.toHaveBeenCalled();
+            expect(settlementRepository.getPartialUnmarked).not.toHaveBeenCalled();
+        });
+
+        it("rechaza un monto igual o mayor al total marcado", async () => {
+            await expect(service.setPartial(USER, cuerpo({ amount: 1000 }))).rejects.toMatchObject({
+                code: ErrorCode.PARTIAL_PAYMENT_NOT_LESS,
+                details: { field: "amount", total: 1000 },
+            });
+            expect(settlementRepository.upsertPartial).not.toHaveBeenCalled();
+        });
+
+        it("rechaza una entidad sin gastos para pagar en esa moneda", async () => {
+            settlementRepository.getPartialCandidates.mockResolvedValue([]);
+
+            await expect(service.setPartial(USER, cuerpo())).rejects.toMatchObject({
+                code: ErrorCode.PARTIAL_PAYMENT_NOTHING_TO_PAY,
+            });
+        });
+
+        it("no se permite con gastos compartidos en la entidad", async () => {
+            settlementRepository.getPartialCandidates.mockResolvedValue([{ purchase_id: 10, amount: "600", shared: true }]);
+
+            await expect(service.setPartial(USER, cuerpo())).rejects.toMatchObject({ code: ErrorCode.PARTIAL_PAYMENT_SHARED });
+        });
+
+        it("no se permite en una entidad vinculada", async () => {
+            settlementRepository.getOwnedEntity.mockResolvedValue({ ...ENTIDAD, linked_user_id: 8 });
+
+            await expect(service.setPartial(USER, cuerpo())).rejects.toMatchObject({ code: ErrorCode.PARTIAL_PAYMENT_SHARED });
+            expect(settlementRepository.getPartialCandidates).not.toHaveBeenCalled();
+        });
+
+        it("rechaza una entidad ajena", async () => {
+            settlementRepository.getOwnedEntity.mockResolvedValue(null);
+
+            await expect(service.setPartial(USER, cuerpo())).rejects.toMatchObject({ code: ErrorCode.ENTITY_NOT_FOUND });
+        });
+
+        it("exige el nombre del remanente", async () => {
+            await expect(service.setPartial(USER, cuerpo({ name: "  " }))).rejects.toMatchObject({
+                code: ErrorCode.VALIDATION_ERROR,
+                details: { field: "name" },
+            });
+            expect(settlementRepository.getOpenSession).not.toHaveBeenCalled();
+        });
+
+        it("exige una sesión abierta", async () => {
+            settlementRepository.getOpenSession.mockResolvedValue(null);
+
+            await expect(service.setPartial(USER, cuerpo())).rejects.toMatchObject({ code: ErrorCode.SETTLEMENT_REQUIRED });
+        });
+    });
+
+    describe("finishSession", () => {
+        it("paga las cuotas completas y crea el remanente con la referencia a la sesión", async () => {
+            settlementRepository.getPartials.mockResolvedValue([PARCIAL]);
+
+            const snapshot = await service.finishSession(USER);
+
+            expect(gastosService.crearRemanente).toHaveBeenCalledWith({
+                entityId: 3,
+                name: "Remanente Visa",
+                amount: 200,
+                currency: "ARS",
+                sessionId: SESSION.id,
+            });
+            expect(snapshot.partials).toEqual([
+                {
+                    entity_id: 3,
+                    entity_name: "Visa",
+                    currency: "ARS",
+                    total_amount: 1000,
+                    paid_amount: 800,
+                    remainder_amount: 200,
+                    remainder_purchase_id: 99,
+                    remainder_name: "Remanente Visa",
+                },
+            ]);
+            expect(snapshot.totals.byCurrency.ARS).toMatchObject({ egreso: 1000, remanente: 200 });
+            expect(snapshot.items.map((it) => it.amount_per_quota)).toEqual([600, 400]);
+        });
+
+        it("sin pagos parciales el remanente es 0", async () => {
+            const snapshot = await service.finishSession(USER);
+
+            expect(gastosService.crearRemanente).not.toHaveBeenCalled();
+            expect(snapshot.partials).toEqual([]);
+            expect(snapshot.totals.byCurrency.ARS.remanente).toBe(0);
+        });
+
+        it("no crea remanente si después de desmarcar lo pagado cubre el total", async () => {
+            settlementRepository.getPartials.mockResolvedValue([{ ...PARCIAL, paid_amount: "600" }]);
+            settlementRepository.getSnapshotSourceItems.mockResolvedValue([fuente()]);
+
+            const snapshot = await service.finishSession(USER);
+
+            expect(gastosService.crearRemanente).not.toHaveBeenCalled();
+            expect(snapshot.partials).toEqual([]);
+        });
+
+        it("no cuenta los gastos descartados al pagar ni los de otra moneda", async () => {
+            settlementRepository.getPartials.mockResolvedValue([{ ...PARCIAL, paid_amount: "500" }]);
+            settlementRepository.getSnapshotSourceItems.mockResolvedValue([
+                fuente(),
+                fuente({ purchase_id: 11, amount_per_quota: "400" }),
+                fuente({ purchase_id: 12, amount_per_quota: "30", currency_type: "USD" }),
+            ]);
+            gastosService.effectSettlementBatch.mockResolvedValue({
+                kept: [10, 12],
+                discarded: [11],
+                payments: { 10: { movement_id: 70, shared: false }, 12: { movement_id: 72, shared: false } },
+            });
+
+            await service.finishSession(USER);
+
+            expect(gastosService.crearRemanente).toHaveBeenCalledWith(expect.objectContaining({ amount: 100 }));
+        });
+
+        it("no termina la sesión si un gasto de la entidad quedó compartido", async () => {
+            settlementRepository.getPartials.mockResolvedValue([PARCIAL]);
+            gastosService.effectSettlementBatch.mockResolvedValue({
+                kept: [10, 11],
+                discarded: [],
+                payments: { 10: { movement_id: 70, shared: true }, 11: { movement_id: 71, shared: false } },
+            });
+
+            await expect(service.finishSession(USER)).rejects.toMatchObject({ code: ErrorCode.PARTIAL_PAYMENT_SHARED });
+            expect(gastosService.crearRemanente).not.toHaveBeenCalled();
+            expect(settlementRepository.insertSnapshot).not.toHaveBeenCalled();
+        });
     });
 });

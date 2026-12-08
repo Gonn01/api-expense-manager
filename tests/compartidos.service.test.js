@@ -235,6 +235,7 @@ describe("CompartidosService: gasto rechazado del emisor", () => {
             lockPurchases: vi.fn(),
             updateStatus: vi.fn(async (id, status) => [{ id, status }]),
             delete: vi.fn(async (id) => [{ id }]),
+            deleteMany: vi.fn(async (ids) => ids.map((id) => ({ id }))),
             getUserName: vi.fn(async () => [{ name: "Beto" }]),
         };
         conOriginal(ORIGINAL);
@@ -243,10 +244,17 @@ describe("CompartidosService: gasto rechazado del emisor", () => {
             lockLinksOf: vi.fn().mockResolvedValue([]),
             getById: vi.fn(async () => [{ id: 5, user_id: EMISOR, linked_user_id: RECEPTOR }]),
         };
-        movementsRepository = { createGastoLog: vi.fn(), createGastoLogs: vi.fn(), createEntidadLog: vi.fn() };
+        movementsRepository = {
+            createGastoLog: vi.fn(),
+            createGastoLogs: vi.fn(),
+            createEntidadLog: vi.fn(),
+            getPendingPaymentsByPurchases: vi.fn(async () => []),
+            closePendingPayments: vi.fn(async () => []),
+        };
         settlementRepository = {
             getOpenSession: vi.fn(async () => ({ id: 77 })),
             removeItems: vi.fn(),
+            removeFromOpenSessions: vi.fn(),
         };
         service = new CompartidosService({
             gastosRepository,
@@ -317,5 +325,109 @@ describe("CompartidosService: gasto rechazado del emisor", () => {
             await expect(service.descartar(ORIGINAL.id, RECEPTOR)).rejects.toMatchObject({ code: ErrorCode.NOT_AUTHORIZED });
             expect(gastosRepository.delete).not.toHaveBeenCalled();
         });
+    });
+
+    describe("retirar", () => {
+        const PENDIENTE = { ...ORIGINAL, status: "PENDING_APPROVAL" };
+        const COPIA_PENDIENTE = { ...COPIA, status: "PENDING_APPROVAL" };
+
+        beforeEach(() => {
+            conOriginal(PENDIENTE);
+            gastosRepository.getSharedCopyByOriginalId.mockResolvedValue([COPIA_PENDIENTE]);
+        });
+
+        it("da de baja el gasto y la copia, retira los pagos pendientes y le avisa al receptor", async () => {
+            movementsRepository.getPendingPaymentsByPurchases.mockResolvedValue([{ id: 501 }, { id: 502 }]);
+
+            const result = await service.retirar(ORIGINAL.id, EMISOR);
+
+            expect(gastosRepository.lockPurchases).toHaveBeenCalledWith([ORIGINAL.id, COPIA.id]);
+            expect(gastosRepository.deleteMany).toHaveBeenCalledWith([ORIGINAL.id, COPIA.id]);
+            expect(movementsRepository.createGastoLogs).toHaveBeenCalledWith([
+                { gastoId: ORIGINAL.id, movementType: "DELETE", createdByUserId: EMISOR },
+                { gastoId: COPIA.id, movementType: "DELETE", createdByUserId: EMISOR },
+            ]);
+            expect(movementsRepository.getPendingPaymentsByPurchases).toHaveBeenCalledWith([ORIGINAL.id]);
+            expect(movementsRepository.closePendingPayments).toHaveBeenCalledWith([501, 502], "PAYMENT_WITHDRAWN");
+            expect(settlementRepository.removeFromOpenSessions).toHaveBeenCalledWith([ORIGINAL.id]);
+            expect(triggerCompartidos).toHaveBeenCalledWith(RECEPTOR, "compartido.retirado", {
+                gastoId: COPIA.id,
+                actorId: EMISOR,
+                actorName: "Beto",
+                gastoName: "Cena",
+            });
+            expect(movementsRepository.createEntidadLog).toHaveBeenCalledWith(5, "DELETE", 'Gasto eliminado: "Cena"');
+            expect(result).toEqual({ id: ORIGINAL.id });
+        });
+
+        it("no retira un gasto que la otra persona rechazó", async () => {
+            conOriginal(ORIGINAL);
+            gastosRepository.getSharedCopyByOriginalId.mockResolvedValue([COPIA]);
+
+            await expect(service.retirar(ORIGINAL.id, EMISOR)).rejects.toMatchObject({
+                code: ErrorCode.EXPENSE_NOT_PENDING_APPROVAL,
+            });
+            expect(gastosRepository.deleteMany).not.toHaveBeenCalled();
+        });
+
+        it("no retira un gasto que la otra persona ya aceptó", async () => {
+            gastosRepository.getSharedCopyByOriginalId.mockResolvedValue([{ ...COPIA, status: "ACTIVE" }]);
+
+            await expect(service.retirar(ORIGINAL.id, EMISOR)).rejects.toMatchObject({
+                code: ErrorCode.EXPENSE_NOT_PENDING_APPROVAL,
+            });
+            expect(gastosRepository.deleteMany).not.toHaveBeenCalled();
+        });
+
+        it("no deja retirar a quien no es dueño de la entidad", async () => {
+            entidadesFinancierasRepository.getById.mockResolvedValue([]);
+
+            await expect(service.retirar(ORIGINAL.id, RECEPTOR)).rejects.toMatchObject({ code: ErrorCode.NOT_AUTHORIZED });
+            expect(gastosRepository.deleteMany).not.toHaveBeenCalled();
+            expect(triggerCompartidos).not.toHaveBeenCalled();
+        });
+    });
+});
+
+describe("CompartidosService.getCompartidos: emitidos listos para editar", () => {
+    const EMITIDO = {
+        id: 20,
+        name: "Cena",
+        status: "PENDING_APPROVAL",
+        shared_from_id: null,
+        financial_entity_id: 7,
+        number_of_quotas: 3,
+        payed_quotas: 0,
+        pending_quotas: 0,
+        fixed_expense: false,
+        receiver_name: "Beto",
+    };
+
+    const listar = async (emitido) => {
+        const gastosRepository = {
+            getCompartidosRecibidos: vi.fn(async () => []),
+            getCompartidosEmitidos: vi.fn(async () => [emitido]),
+            getPagosCompartidos: vi.fn(async () => []),
+            getReversionesCompartidas: vi.fn(async () => []),
+        };
+        const service = new CompartidosService({ gastosRepository });
+        const { emitidos } = await service.getCompartidos(EMISOR);
+        return emitidos[0];
+    };
+
+    it("un emitido sin aceptar solo bloquea la entidad y los pagos", async () => {
+        const emitido = await listar(EMITIDO);
+
+        expect(Object.keys(emitido.edit_locks).sort()).toEqual(["financial_entity_id", "payed_quotas"]);
+        expect(emitido.shared_edit_locks).toBeNull();
+        expect(emitido.shared_partner_name).toBe("Beto");
+    });
+
+    it("con pagos registrados también bloquea moneda, tipo y modalidad", async () => {
+        const emitido = await listar({ ...EMITIDO, payed_quotas: 1 });
+
+        expect(emitido.edit_locks).toHaveProperty("currency_type");
+        expect(emitido.edit_locks).toHaveProperty("type");
+        expect(emitido.edit_locks).toHaveProperty("mode");
     });
 });

@@ -54,6 +54,20 @@ export class SettlementController {
         }
     };
 
+    setPartial = async (req, res) => {
+        try {
+            const { userId } = req.session;
+            const { entity_id, currency, amount, name } = req.body ?? {};
+            if (entity_id === undefined || currency === undefined) {
+                return badRequest(res, "Debe enviar 'entity_id' y 'currency'");
+            }
+            const data = await this.settlementService.setPartial(userId, { entity_id, currency, amount, name });
+            res.json({ message: "Pago parcial actualizado", data });
+        } catch (err) {
+            return handleError(res, err);
+        }
+    };
+
     finishSession = async (req, res) => {
         try {
             const { userId } = req.session;

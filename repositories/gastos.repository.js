@@ -373,6 +373,7 @@ export class GastosRepository {
     shared_from_id = null,
     receiver_user_id = null,
     is_postponed = false,
+    remainder_of_session_id = null,
   }) {
     const dbType = type && Object.values(ExpenseType).includes(String(type).toUpperCase())
       ? String(type).toUpperCase()
@@ -385,9 +386,10 @@ export class GastosRepository {
       `INSERT INTO purchases (
         financial_entity_id, name, amount, number_of_quotas,
         currency_type, fixed_expense, deleted, image_url, created_at, type,
-        status, shared_from_id, receiver_user_id, is_postponed, variable_amount
+        status, shared_from_id, receiver_user_id, is_postponed, variable_amount,
+        remainder_of_session_id
       )
-      VALUES ($1,$2,$3,$4,$5,$6,false,$7,now(),$8,$9,$10,$11,$12,$13)
+      VALUES ($1,$2,$3,$4,$5,$6,false,$7,now(),$8,$9,$10,$11,$12,$13,$14)
       RETURNING *,
           0::int AS payed_quotas,
           CASE WHEN $4 > 0 THEN $3::numeric / $4 ELSE $3 END AS amount_per_quota,
@@ -407,6 +409,7 @@ export class GastosRepository {
         receiver_user_id,
         Boolean(is_postponed),
         Boolean(fixed_expense) && Boolean(variable_amount),
+        remainder_of_session_id,
       ]
     );
   }
@@ -750,6 +753,12 @@ export class GastosRepository {
       `SELECT
           p.id, p.name, p.amount, p.number_of_quotas, p.currency_type, p.type,
           p.fixed_expense, p.variable_amount, p.created_at, p.financial_entity_id,
+          p.status, p.shared_from_id, p.image_url, p.is_postponed,
+          ${CALCULATED_FIELDS},
+          COALESCE((SELECT json_agg(json_build_object('id', uc.id, 'name', uc.name, 'color', uc.color))
+                    FROM user_categories uc
+                    JOIN purchases_categories pc ON pc.category_id = uc.id
+                    WHERE pc.purchase_id = p.id AND uc.deleted = false), '[]'::json) AS categories,
           fe.name AS entity_name,
           copy.id AS copy_id,
           copy.status AS copy_status,

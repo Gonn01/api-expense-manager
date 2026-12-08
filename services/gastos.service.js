@@ -7,7 +7,8 @@ import {
 } from "../utils/enums.js";
 import { triggerCompartidos } from "../utils/pusher.js";
 import { customError, ErrorCode } from "../utils/errors.js";
-import { computeEditLocks } from "../utils/gasto-edit-locks.js";
+import { computeEditLocks, esOriginalSinAceptar } from "../utils/gasto-edit-locks.js";
+import { cambiosParaContraparte, describirCambios, normalizarCambios } from "../utils/ediciones-compartidas.js";
 import { logRed } from "../utils/logs-custom.js";
 import { withTransaction, bestEffort } from "../db.js";
 import {
@@ -316,6 +317,7 @@ export class GastosService {
         }
 
         gasto.last_payment = lastPayment(history);
+        gasto.remainder_snapshot = await this.#snapshotDelRemanente(gasto);
         gasto.categories = categories;
         gasto.edit_locks = editLocks;
         gasto.shared_edit_locks = sharedEditLocks;
@@ -335,6 +337,11 @@ export class GastosService {
             : null;
         Object.assign(gasto, await this.#datosParaCompartir(gasto, userId, sharedState?.[0]));
         return gasto;
+    }
+
+    async #snapshotDelRemanente(gasto) {
+        if (gasto.remainder_of_session_id == null || !this.settlementRepository?.getSnapshotBySession) return null;
+        return await this.settlementRepository.getSnapshotBySession(gasto.remainder_of_session_id);
     }
 
     async #datosParaCompartir(gasto, userId, estado) {
@@ -458,11 +465,46 @@ export class GastosService {
         return computeEditLocks(gasto, context);
     }
 
+    async #copiaSinAceptar(gasto) {
+        if (!esOriginalSinAceptar(gasto)) return null;
+        const [copia] = await this.gastosRepository.getSharedCopyByOriginalId(gasto.id);
+        return copia ?? null;
+    }
+
+    async #actualizarCopiaSinAceptar(copia, next, current, userId) {
+        const changes = normalizarCambios(next, current);
+        const imagenCambio = (next.image_url ?? null) !== (current.image_url ?? null);
+        if (!Object.keys(changes).length && !imagenCambio) return;
+
+        const cambiosCopia = cambiosParaContraparte(changes);
+        const detalle = describirCambios(cambiosCopia, copia);
+        await Promise.all([
+            this.gastosRepository.update(copia.id, {
+                ...copia,
+                ...cambiosCopia,
+                image_url: next.image_url,
+            }),
+            detalle
+                ? this.movementsRepository.createGastoLog(copia.id, MovementType.EDITED, null, null, userId, detalle)
+                : null,
+        ]);
+        if (!Object.keys(changes).length) return;
+
+        await triggerCompartidos(copia.receiver_user_id, PusherEvent.COMPARTIDO_EDITADO, {
+            gastoId: copia.id,
+            actorId: userId,
+            actorName: await this.#nombreDe(userId),
+            gastoName: next.name,
+        });
+    }
+
     async update(id, userId, input = {}) {
         return this.tx(async () => {
-            await this.#getOwnedWithOwner(id, userId);
-            await this.gastosRepository.lockPurchases([id]);
+            const [inicial] = await this.#getOwnedWithOwner(id, userId);
+            const copiaInicial = await this.#copiaSinAceptar(inicial);
+            await this.gastosRepository.lockPurchases([id, copiaInicial?.id]);
             const [current] = await this.#getOwnedWithOwner(id, userId);
+            const copia = copiaInicial ? await this.#copiaSinAceptar(current) : null;
             const base = this.#normalizarUpdate({}, current);
             const next = this.#normalizarUpdate(input, current);
 
@@ -566,6 +608,7 @@ export class GastosService {
                 categoriesChanged
                     ? this.categoriasRepository.setCategoriasForGasto(id, next.category_ids)
                     : null,
+                copia ? this.#actualizarCopiaSinAceptar(copia, next, current, userId) : null,
             ]);
 
             if (current.name !== next.name) {
@@ -796,6 +839,7 @@ export class GastosService {
         category_ids = [],
         is_postponed = false,
         paidAsPendingBy = null,
+        remainder_of_session_id = null,
     }) {
         const rows = await this.gastosRepository.create({
             financial_entity_id,
@@ -809,6 +853,7 @@ export class GastosService {
             type,
             status,
             is_postponed,
+            remainder_of_session_id,
         });
 
         const gastoId = rows[0].id;
@@ -845,6 +890,27 @@ export class GastosService {
         });
 
         return rows;
+    }
+
+    async crearRemanente({ entityId, name, amount, currency, sessionId }) {
+        const [gasto] = await this.#crearCompraConLogs({
+            financial_entity_id: entityId,
+            name,
+            amount,
+            number_of_quotas: 1,
+            currency_type: currency,
+            fixed_expense: false,
+            image_url: null,
+            type: ExpenseType.EGRESO,
+            status: ExpenseStatus.ACTIVE,
+            remainder_of_session_id: sessionId,
+        });
+        await this.#logEntidad(
+            entityId,
+            MovementType.PURCHASE_CREATED,
+            `Remanente del pago parcial creado: "${name}"`,
+        );
+        return gasto;
     }
 
     async crearGasto(

@@ -105,6 +105,8 @@ export const PusherEvent = Object.freeze({
     COMPARTIDO_RECHAZADO: "compartido.rechazado",
     COMPARTIDO_DESCARTADO: "compartido.descartado",
     COMPARTIDO_DESVINCULADO: "compartido.desvinculado",
+    COMPARTIDO_RETIRADO: "compartido.retirado",
+    COMPARTIDO_EDITADO: "compartido.editado",
     PAGO_PENDIENTE: "pago.pendiente",
     PAGO_CONFIRMADO: "pago.confirmado",
     PAGO_RECHAZADO: "pago.rechazado",

@@ -19,5 +19,6 @@ router.post("/:id/aprobar", controller.aprobar);
 router.post("/:id/rechazar", controller.rechazar);
 router.post("/:id/reintentar", controller.reintentar);
 router.post("/:id/descartar", controller.descartar);
+router.post("/:id/retirar", controller.retirar);
 
 export default router;

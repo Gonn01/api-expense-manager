@@ -71,33 +71,59 @@ export class SettlementRepository {
     }
 
     async removeItem(sessionId, purchaseId) {
-        return await executeQuery(
+        const rows = await executeQuery(
             `DELETE FROM settlement_session_items
              WHERE session_id = $1 AND purchase_id = $2`,
             [sessionId, purchaseId],
         );
+        await this.#removeOrphanPartials([sessionId]);
+        return rows;
     }
 
     async removeFromOpenSessions(purchaseIds) {
         const ids = [...new Set(purchaseIds.map(Number))].filter(Number.isFinite);
         if (!ids.length) return [];
         const placeholders = ids.map((_, i) => `$${i + 1}`).join(", ");
-        return await executeQuery(
+        const rows = await executeQuery(
             `DELETE FROM settlement_session_items i
              USING settlement_sessions s
              WHERE s.id = i.session_id AND s.status = 'OPEN' AND i.purchase_id IN (${placeholders})
-             RETURNING i.purchase_id`,
+             RETURNING i.purchase_id, i.session_id`,
             ids,
         );
+        await this.#removeOrphanPartials(rows.map((r) => r.session_id));
+        return rows;
     }
 
     async removeItems(sessionId, purchaseIds) {
         if (!purchaseIds.length) return [];
         const placeholders = purchaseIds.map((_, i) => `$${i + 2}`).join(", ");
-        return await executeQuery(
+        const rows = await executeQuery(
             `DELETE FROM settlement_session_items
              WHERE session_id = $1 AND purchase_id IN (${placeholders})`,
             [sessionId, ...purchaseIds],
+        );
+        await this.#removeOrphanPartials([sessionId]);
+        return rows;
+    }
+
+    async #removeOrphanPartials(sessionIds) {
+        const ids = [...new Set(sessionIds.map(Number))].filter(Number.isFinite);
+        if (!ids.length) return;
+        await executeQuery(
+            `DELETE FROM settlement_session_partials sp
+             WHERE sp.session_id = ANY($1::int[])
+               AND NOT EXISTS (
+                   SELECT 1
+                   FROM settlement_session_items i
+                   JOIN purchases p ON p.id = i.purchase_id
+                   WHERE i.session_id = sp.session_id
+                     AND p.financial_entity_id = sp.entity_id
+                     AND p.currency_type::text = sp.currency::text
+                     AND p.type IS DISTINCT FROM 'INGRESO'
+                     AND p.deleted = false
+               )`,
+            [ids],
         );
     }
 
@@ -167,11 +193,11 @@ export class SettlementRepository {
         );
     }
 
-    async insertSnapshot({ userId, sessionId, month, startedAt, finishedAt, totals, items }) {
+    async insertSnapshot({ userId, sessionId, month, startedAt, finishedAt, totals, items, partials = [] }) {
         const rows = await executeQuery(
             `INSERT INTO settlement_snapshots
-                (user_id, session_id, month, started_at, finished_at, totals, items)
-             VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)
+                (user_id, session_id, month, started_at, finished_at, totals, items, partials)
+             VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb)
              RETURNING *`,
             [
                 userId,
@@ -181,9 +207,105 @@ export class SettlementRepository {
                 finishedAt,
                 JSON.stringify(totals),
                 JSON.stringify(items),
+                JSON.stringify(partials),
             ],
         );
         return rows[0];
+    }
+
+    async getOwnedEntity(entityId, userId) {
+        const rows = await executeQuery(
+            `SELECT id, name, linked_user_id
+             FROM financial_entities
+             WHERE id = $1 AND user_id = $2 AND deleted = false
+             LIMIT 1`,
+            [entityId, userId],
+        );
+        return rows[0] ?? null;
+    }
+
+    async getPartialUnmarked(sessionId, entityId, currency) {
+        return await executeQuery(
+            `SELECT p.id AS purchase_id,
+                    p.variable_amount,
+                    CASE WHEN p.number_of_quotas > 0
+                         THEN p.amount::numeric / p.number_of_quotas
+                         ELSE p.amount END AS estimate
+             FROM purchases p
+             WHERE p.financial_entity_id = $2
+               AND p.currency_type::text = $3
+               AND p.type IS DISTINCT FROM 'INGRESO'
+               AND p.deleted = false
+               AND p.is_postponed = false
+               AND NOT EXISTS (
+                   SELECT 1 FROM settlement_session_items i
+                   WHERE i.session_id = $1 AND i.purchase_id = p.id
+               )`,
+            [sessionId, entityId, currency],
+        );
+    }
+
+    async getPartialCandidates(sessionId, entityId, currency) {
+        return await executeQuery(
+            `SELECT
+                i.purchase_id,
+                COALESCE(i.amount, CASE WHEN p.number_of_quotas > 0
+                     THEN p.amount::numeric / p.number_of_quotas
+                     ELSE p.amount END) AS amount,
+                EXISTS (
+                    SELECT 1 FROM purchases sib
+                    WHERE ((p.shared_from_id IS NULL AND sib.shared_from_id = p.id)
+                        OR (p.shared_from_id IS NOT NULL AND sib.id = p.shared_from_id))
+                      AND sib.deleted = false
+                      AND sib.status IN ('ACTIVE', 'PENDING_APPROVAL')
+                ) AS shared
+             FROM settlement_session_items i
+             JOIN purchases p ON p.id = i.purchase_id
+             WHERE i.session_id = $1
+               AND p.financial_entity_id = $2
+               AND p.currency_type::text = $3
+               AND p.type IS DISTINCT FROM 'INGRESO'
+               AND p.deleted = false`,
+            [sessionId, entityId, currency],
+        );
+    }
+
+    async getPartials(sessionId) {
+        return await executeQuery(
+            `SELECT sp.entity_id, sp.currency, sp.paid_amount, sp.remainder_name,
+                    fe.name AS entity_name, fe.linked_user_id
+             FROM settlement_session_partials sp
+             JOIN financial_entities fe ON fe.id = sp.entity_id
+             WHERE sp.session_id = $1
+             ORDER BY sp.created_at ASC, sp.entity_id ASC, sp.currency ASC`,
+            [sessionId],
+        );
+    }
+
+    async upsertPartial(sessionId, { entityId, currency, paidAmount, remainderName }) {
+        return await executeQuery(
+            `INSERT INTO settlement_session_partials (session_id, entity_id, currency, paid_amount, remainder_name)
+             VALUES ($1, $2, $3::currency, $4, $5)
+             ON CONFLICT (session_id, entity_id, currency)
+             DO UPDATE SET paid_amount = EXCLUDED.paid_amount, remainder_name = EXCLUDED.remainder_name`,
+            [sessionId, entityId, currency, paidAmount, remainderName],
+        );
+    }
+
+    async removePartial(sessionId, entityId, currency) {
+        return await executeQuery(
+            `DELETE FROM settlement_session_partials
+             WHERE session_id = $1 AND entity_id = $2 AND currency::text = $3`,
+            [sessionId, entityId, currency],
+        );
+    }
+
+    async getSnapshotBySession(sessionId) {
+        const rows = await executeQuery(
+            `SELECT id, finished_at FROM settlement_snapshots WHERE session_id = $1 LIMIT 1`,
+            [sessionId],
+        );
+        return rows[0] ?? null;
     }
 
     async listSnapshots(userId, { before = null, from = null, to = null, limit }) {

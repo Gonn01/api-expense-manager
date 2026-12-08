@@ -7,6 +7,7 @@ const controller = makeSettlementController();
 router.get("/session", controller.getSession);
 router.post("/session", controller.startSession);
 router.put("/session/items", controller.setItems);
+router.put("/session/partials", controller.setPartial);
 router.post("/session/finish", controller.finishSession);
 router.delete("/session", controller.discardSession);
 

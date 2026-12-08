@@ -66,6 +66,7 @@ describe("GastosService", () => {
             setFavorite: vi.fn(async () => [gasto]),
             getSharedSibling: vi.fn(async () => []),
             getSharedSiblings: vi.fn(async () => []),
+            getSharedCopyByOriginalId: vi.fn(async () => []),
             getSharedState: vi.fn(async () => [{ was_shared: false, sibling_id: null }]),
             updateStatus: vi.fn(async () => [gasto]),
             create: vi.fn(async (data) => [{ id: 11, ...data }]),
@@ -295,30 +296,89 @@ describe("GastosService", () => {
             expect(errores.get(10)).toBe(ErrorCode.EXPENSE_NOT_ACTIVE);
         });
 
-        it("bloquea cambiar el monto", async () => {
-            await expect(service.update(10, OWNER, { amount: 500 })).rejects.toMatchObject({
-                code: ErrorCode.EXPENSE_FIELD_NOT_EDITABLE,
-                details: { field: "amount" },
-            });
-            expect(gastosRepository.update).not.toHaveBeenCalled();
+        it("permite cambiar el monto y lo copia a la copia de la otra persona", async () => {
+            const copia = makeGasto({ id: 20, status: "REJECTED", type: "INGRESO", financial_entity_id: null, shared_from_id: 10, receiver_user_id: INTRUSO });
+            gastosRepository.getSharedCopyByOriginalId.mockResolvedValue([copia]);
+
+            await service.update(10, OWNER, { amount: 500 });
+
+            expect(gastosRepository.update).toHaveBeenCalledWith(10, expect.objectContaining({ amount: 500 }));
+            expect(gastosRepository.update).toHaveBeenCalledWith(20, expect.objectContaining({ amount: 500, type: "INGRESO", financial_entity_id: null }));
         });
     });
 
     describe("gasto compartido que la otra persona todavía no aprobó", () => {
         const COPIA_PENDIENTE = { sibling_id: 20, counterparty_user_id: INTRUSO, sibling_status: "PENDING_APPROVAL" };
+        const COPIA = makeGasto({
+            id: 20,
+            status: "PENDING_APPROVAL",
+            type: "INGRESO",
+            financial_entity_id: null,
+            shared_from_id: 10,
+            receiver_user_id: INTRUSO,
+        });
 
         beforeEach(() => {
             gasto = makeGasto({ status: "PENDING_APPROVAL" });
-            gastosRepository.getSharedSibling.mockResolvedValue([COPIA_PENDIENTE]);
+            gastosRepository.getSharedSibling.mockImplementation(async (_id, options) =>
+                options?.includePendingApproval ? [COPIA_PENDIENTE] : [],
+            );
             gastosRepository.getSharedSiblings.mockResolvedValue([{ purchase_id: 10, ...COPIA_PENDIENTE }]);
+            gastosRepository.getSharedCopyByOriginalId.mockResolvedValue([COPIA]);
+            triggerCompartidos.mockClear();
         });
 
-        it("explica que el nombre no se puede cambiar hasta que el gasto esté aceptado", async () => {
-            await expect(service.update(10, OWNER, { name: "Otro nombre" })).rejects.toMatchObject({
-                code: ErrorCode.EXPENSE_FIELD_NOT_EDITABLE,
-                message: expect.stringMatching(/todavía no está aceptado/),
-                details: { field: "name" },
+        it("cambia el nombre en el gasto y en la copia, y le avisa a la otra persona", async () => {
+            await service.update(10, OWNER, { name: "Otro nombre" });
+
+            expect(gastosRepository.lockPurchases).toHaveBeenCalledWith([10, 20]);
+            expect(gastosRepository.update).toHaveBeenCalledWith(10, expect.objectContaining({ name: "Otro nombre" }));
+            expect(gastosRepository.update).toHaveBeenCalledWith(20, expect.objectContaining({ name: "Otro nombre" }));
+            expect(movementsRepository.createGastoLog).toHaveBeenCalledWith(
+                20,
+                "EDITED",
+                null,
+                null,
+                OWNER,
+                'Nombre: "Netflix" → "Otro nombre"',
+            );
+            expect(triggerCompartidos).toHaveBeenCalledWith(INTRUSO, "compartido.editado", {
+                gastoId: 20,
+                actorId: OWNER,
+                actorName: "Ana",
+                gastoName: "Otro nombre",
             });
+        });
+
+        it("copia el tipo invertido a la copia", async () => {
+            gasto = makeGasto({ status: "PENDING_APPROVAL", payed_quotas: 0 });
+
+            await service.update(10, OWNER, { type: "INGRESO" });
+
+            expect(gastosRepository.update).toHaveBeenCalledWith(10, expect.objectContaining({ type: "INGRESO" }));
+            expect(gastosRepository.update).toHaveBeenCalledWith(20, expect.objectContaining({ type: "EGRESO" }));
+        });
+
+        it("no avisa ni registra nada en la copia si solo cambian las categorías", async () => {
+            await service.update(10, OWNER, { category_ids: [1] });
+
+            expect(gastosRepository.update).toHaveBeenCalledTimes(1);
+            expect(triggerCompartidos).not.toHaveBeenCalled();
+        });
+
+        it("sigue sin dejar moverlo a otra entidad", async () => {
+            await expect(service.update(10, OWNER, { financial_entity_id: 8 })).rejects.toMatchObject({
+                code: ErrorCode.EXPENSE_FIELD_NOT_EDITABLE,
+                details: { field: "financial_entity_id" },
+            });
+        });
+
+        it("el detalle no bloquea los campos del gasto sin pagos salvo la entidad y los pagos", async () => {
+            gasto = makeGasto({ status: "PENDING_APPROVAL", payed_quotas: 0 });
+
+            const detalle = await service.getById(10, OWNER);
+
+            expect(Object.keys(detalle.edit_locks).sort()).toEqual(["financial_entity_id", "payed_quotas"]);
         });
 
         it("no toma como cambio de nombre un guardado que no lo toca aunque tenga espacios al final", async () => {
@@ -369,12 +429,11 @@ describe("GastosService", () => {
             expect(errores.has(10)).toBe(false);
         });
 
-        it("bloquea cambiar el monto", async () => {
-            await expect(service.update(10, OWNER, { amount: 500 })).rejects.toMatchObject({
-                code: ErrorCode.EXPENSE_FIELD_NOT_EDITABLE,
-                details: { field: "amount" },
-            });
-            expect(gastosRepository.update).not.toHaveBeenCalled();
+        it("permite cambiar el monto en el gasto y en la copia", async () => {
+            await service.update(10, OWNER, { amount: 500 });
+
+            expect(gastosRepository.update).toHaveBeenCalledWith(10, expect.objectContaining({ amount: 500 }));
+            expect(gastosRepository.update).toHaveBeenCalledWith(20, expect.objectContaining({ amount: 500 }));
         });
     });
 

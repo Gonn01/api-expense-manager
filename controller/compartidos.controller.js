@@ -64,6 +64,18 @@ export class CompartidosController {
         }
     }
 
+    retirar = async (req, res) => {
+        try {
+            const { id } = req.params;
+            const { userId } = req.session;
+
+            const data = await this.compartidosService.retirar(id, userId);
+            res.json({ message: "Gasto compartido retirado", data });
+        } catch (err) {
+            return handleError(res, err);
+        }
+    }
+
     confirmarPago = async (req, res) => {
         try {
             const { movementId } = req.params;

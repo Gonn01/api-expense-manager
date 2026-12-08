@@ -645,3 +645,57 @@ describe("pausa de un gasto compartido", () => {
         expect(reanudado.data.requested).toBe(false);
     });
 });
+
+describe("gasto compartido que la otra persona todavía no aceptó", () => {
+    let entidad;
+    let gasto;
+    let copia;
+
+    beforeEach(async () => {
+        entidad = await createEntity(ana, "Con Carla");
+        await ana.put(`/entidades-financieras/${entidad}/vincular-usuario`, { email: carla.email });
+        gasto = await createExpense(ana, entidad, { name: "Cena", amount: 300, number_of_quotas: 3 });
+        [copia] = await executeQuery("SELECT id FROM purchases WHERE shared_from_id = $1", [gasto]);
+        sentEvents.length = 0;
+    });
+
+    it("quien lo envió lo edita y el cambio llega a la copia sin pedir aprobación", async () => {
+        const response = await ana.put(`/gastos/${gasto}`, { name: "Cena con amigos", amount: 450 });
+
+        expect(response.status).toBe(200);
+        const [original, enCopia] = await executeQuery(
+            "SELECT name, amount, type, status FROM purchases WHERE id IN ($1, $2) ORDER BY id",
+            [gasto, copia.id],
+        );
+        expect(original).toMatchObject({ name: "Cena con amigos", status: "PENDING_APPROVAL" });
+        expect(Number(original.amount)).toBe(450);
+        expect(enCopia).toMatchObject({ name: "Cena con amigos", status: "PENDING_APPROVAL" });
+        expect(Number(enCopia.amount)).toBe(450);
+        expect(enCopia.type).not.toBe(original.type);
+        expect(sentEvents.some((e) => e.event === "compartido.editado")).toBe(true);
+    });
+
+    it("quien lo envió lo retira: se dan de baja las dos copias y no queda pendiente para la otra persona", async () => {
+        const response = await ana.post(`/notificaciones/pendientes/${gasto}/retirar`);
+
+        expect(response.status).toBe(200);
+        const rows = await executeQuery("SELECT deleted FROM purchases WHERE id IN ($1, $2)", [gasto, copia.id]);
+        expect(rows.every((r) => r.deleted)).toBe(true);
+        const pendientes = await carla.get("/notificaciones/pendientes");
+        expect(pendientes.data.recibidos).toEqual([]);
+        expect(sentEvents.some((e) => e.event === "compartido.retirado")).toBe(true);
+    });
+
+    it("la otra persona no puede retirarlo ni editarlo", async () => {
+        expect((await carla.post(`/notificaciones/pendientes/${gasto}/retirar`)).status).toBe(403);
+        expect((await carla.put(`/gastos/${copia.id}`, { name: "Otro" })).status).toBe(403);
+    });
+
+    it("ya aceptado no se puede retirar", async () => {
+        await carla.post(`/notificaciones/pendientes/${copia.id}/aprobar`, { new_entity_name: "De Ana" });
+
+        expect((await ana.post(`/notificaciones/pendientes/${gasto}/retirar`)).code).toBe(
+            ErrorCode.EXPENSE_NOT_PENDING_APPROVAL,
+        );
+    });
+});
