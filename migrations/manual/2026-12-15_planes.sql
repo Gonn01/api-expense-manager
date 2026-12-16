@@ -1,7 +1,7 @@
 -- Motivo: planes Gratis y Pago (RF-PLN). users.plan es el enum user_plan y todo
 -- usuario empieza en PAGO, sin límites. GRATIS no vence y aplica los límites de
 -- utils/planes.js (entidades, gastos activos, categorías propias, personas
--- vinculadas, meses de historial de cierres y restauración de eliminados). El
+-- vinculadas, meses de historial de cierres) y no tiene notificaciones. El
 -- cambio de plan se hace a mano con scripts/set-plan.js, sin cobro integrado.
 --
 -- Ejecutar manualmente contra la base real antes de desplegar la API. Si la base
