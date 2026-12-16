@@ -372,7 +372,7 @@ describe("SettlementService: historial para gráficos", () => {
 
         const result = await service.getChartHistory(USER, { limit: 2, before: 10 });
 
-        expect(settlementRepository.listSnapshotsForCharts).toHaveBeenCalledWith(USER, { limit: 3, before: 10 });
+        expect(settlementRepository.listSnapshotsForCharts).toHaveBeenCalledWith(USER, { limit: 3, before: 10, since: null });
         expect(result.sessions.map((s) => s.id)).toEqual([9, 8]);
         expect(result.next_before).toBe(8);
     });
@@ -382,7 +382,7 @@ describe("SettlementService: historial para gráficos", () => {
 
         const result = await service.getChartHistory(USER);
 
-        expect(settlementRepository.listSnapshotsForCharts).toHaveBeenCalledWith(USER, { limit: 7, before: null });
+        expect(settlementRepository.listSnapshotsForCharts).toHaveBeenCalledWith(USER, { limit: 7, before: null, since: null });
         expect(result.next_before).toBeNull();
     });
 
@@ -449,7 +449,7 @@ describe("SettlementService: historial para gráficos", () => {
     it("limita el tamaño de la página", async () => {
         await service.getChartHistory(USER, { limit: 500 });
 
-        expect(settlementRepository.listSnapshotsForCharts).toHaveBeenCalledWith(USER, { limit: 25, before: null });
+        expect(settlementRepository.listSnapshotsForCharts).toHaveBeenCalledWith(USER, { limit: 25, before: null, since: null });
     });
 });
 
@@ -689,5 +689,50 @@ describe("SettlementService: pago parcial de una entidad", () => {
             expect(gastosService.crearRemanente).not.toHaveBeenCalled();
             expect(settlementRepository.insertSnapshot).not.toHaveBeenCalled();
         });
+    });
+});
+
+describe("SettlementService: historial según el plan", () => {
+    const desde = new Date("2026-09-15T00:00:00Z");
+    let settlementRepository;
+    let service;
+
+    beforeEach(() => {
+        settlementRepository = {
+            listSnapshots: vi.fn(async () => []),
+            listSnapshotsForCharts: vi.fn(async () => []),
+            getSnapshot: vi.fn(),
+        };
+        service = new SettlementService({
+            settlementRepository,
+            gastosService: {},
+            planesService: { inicioDelHistorial: vi.fn(async () => desde) },
+            runInTransaction: (fn) => fn(),
+        });
+    });
+
+    it("el listado del plan Gratis empieza en el inicio de su historial", async () => {
+        await service.listSnapshots(USER, { from: "2026-01-01T00:00:00Z" });
+
+        expect(settlementRepository.listSnapshots).toHaveBeenCalledWith(USER, expect.objectContaining({ from: desde }));
+    });
+
+    it("respeta un filtro posterior al inicio del historial", async () => {
+        const from = new Date("2026-11-01T00:00:00Z");
+        await service.listSnapshots(USER, { from });
+
+        expect(settlementRepository.listSnapshots).toHaveBeenCalledWith(USER, expect.objectContaining({ from }));
+    });
+
+    it("el historial para gráficos también se corta", async () => {
+        await service.getChartHistory(USER);
+
+        expect(settlementRepository.listSnapshotsForCharts).toHaveBeenCalledWith(USER, expect.objectContaining({ since: desde }));
+    });
+
+    it("un cierre anterior al inicio del historial se rechaza", async () => {
+        settlementRepository.getSnapshot.mockResolvedValue({ id: 1, finished_at: "2026-06-01T00:00:00Z" });
+
+        await expect(service.getSnapshot(USER, 1)).rejects.toMatchObject({ code: ErrorCode.PLAN_HISTORY_LIMIT });
     });
 });

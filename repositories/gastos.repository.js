@@ -12,7 +12,7 @@ const CALCULATED_FIELDS = `
        ELSE NULL END AS finalization_date
 `;
 
-const ENTITY_EXPENSE_STATE_SQL = `(CASE
+export const ENTITY_EXPENSE_STATE_SQL = `(CASE
   WHEN p.deleted = true AND p.is_paused = true THEN 'pausados'
   WHEN p.deleted = true THEN 'eliminados'
   WHEN p.status <> 'ACTIVE' THEN NULL
@@ -724,6 +724,8 @@ export class GastosRepository {
           p.id, p.name, p.amount, p.number_of_quotas, p.currency_type, p.type,
           p.fixed_expense, p.variable_amount, p.status, p.created_at, p.shared_from_id, p.financial_entity_id,
           (SELECT COUNT(*) FROM purchases_movements WHERE purchase_id = p.id AND movement_type = 'PAYMENT')::int AS payed_quotas,
+          (SELECT COUNT(*) FROM purchases_movements
+            WHERE purchase_id = p_original.id AND movement_type = 'PENDING_PAYMENT')::int AS pending_payments,
           CASE WHEN p.number_of_quotas > 0 THEN p.amount::numeric / p.number_of_quotas ELSE p.amount END AS amount_per_quota,
           u_sender.id AS sender_id,
           u_sender.name AS sender_name,

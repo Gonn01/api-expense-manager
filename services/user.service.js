@@ -19,6 +19,7 @@ export class UserService {
         identity = null,
         entidadesService = null,
         movementsRepository = null,
+        planesService = null,
         verifyIdToken = verifyFirebaseIdToken,
         removePushDevices = removePushUser,
         runInTransaction = withTransaction,
@@ -30,6 +31,7 @@ export class UserService {
         this.identity = identity;
         this.entidadesService = entidadesService;
         this.movementsRepository = movementsRepository;
+        this.planesService = planesService;
         this.verifyIdToken = verifyIdToken;
         this.removePushDevices = removePushDevices;
         this.tx = runInTransaction;
@@ -86,6 +88,10 @@ export class UserService {
     async #firebaseHasPassword(info) {
         if (!this.#usesFirebase) return false;
         return this.identity.hasPasswordProvider({ uid: info.firebase_user_id, email: info.email });
+    }
+
+    async getPlan(userId) {
+        return this.planesService.resumen(userId);
     }
 
     async getPasswordStatus(userId) {

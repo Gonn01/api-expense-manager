@@ -33,8 +33,10 @@ export class EntidadesFinancierasService {
     authRepository,
     settlementRepository = null,
     pagosCompartidosService = null,
+    planesService = null,
     runInTransaction = withTransaction,
   }) {
+    this.planesService = planesService;
     this.settlementRepository = settlementRepository;
     this.pagosCompartidosService = pagosCompartidosService;
     this.entidadesFinancierasRepository = entidadesFinancierasRepository;
@@ -208,9 +210,12 @@ export class EntidadesFinancierasService {
       const existing = await this.entidadesFinancierasRepository.findByName(userId, name);
       if (existing.length) throw customError(ErrorCode.ENTITY_ALREADY_EXISTS);
 
+      await this.planesService?.assertPuedeCrearEntidad(userId);
+
       let linkedUser = null;
       if (email) {
         await this.entidadesFinancierasRepository.lockLinksOf(userId);
+        await this.planesService?.assertPuedeVincular(userId);
         linkedUser = await this.#usuarioVinculable(userId, email);
       }
 
@@ -338,6 +343,7 @@ export class EntidadesFinancierasService {
     const entidad = await this.entidadesFinancierasRepository.getById(entityId, userId);
     if (!entidad.length) throw customError(ErrorCode.ENTITY_NOT_FOUND);
 
+    await this.planesService?.assertPuedeVincular(userId, entidad[0].linked_user_id != null);
     const linkedUser = await this.#usuarioVinculable(userId, email);
     return this.#aplicarVinculo(entidad[0], userId, linkedUser);
   }

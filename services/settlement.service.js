@@ -4,6 +4,7 @@ import { withTransaction, bestEffort } from "../db.js";
 import { pageSize, takePage } from "../utils/pagination.js";
 import { logRed } from "../utils/logs-custom.js";
 import { parsePartialPayment, roundMoney } from "../utils/pago-parcial-input.js";
+import { laterDate } from "../utils/planes.js";
 
 const ESTADOS_CONFIRMADOS = new Set(["aprobado", "pagado", "reversion_pendiente"]);
 const UNIQUE_VIOLATION = "23505";
@@ -86,7 +87,14 @@ function paymentStatus(item, movement) {
 }
 
 export class SettlementService {
-    constructor({ settlementRepository, gastosService, movementsRepository, runInTransaction = withTransaction }) {
+    constructor({
+        settlementRepository,
+        gastosService,
+        movementsRepository,
+        planesService = null,
+        runInTransaction = withTransaction,
+    }) {
+        this.planesService = planesService;
         this.settlementRepository = settlementRepository;
         this.gastosService = gastosService;
         this.movementsRepository = movementsRepository;
@@ -329,6 +337,7 @@ export class SettlementService {
         const rows = await this.settlementRepository.listSnapshotsForCharts(userId, {
             limit: pageSize + 1,
             before,
+            since: await this.#inicioDelHistorial(userId),
         });
         const page = rows.slice(0, pageSize);
         const snapshots = page.map((row) => ({ ...row, items: parseJson(row.items, []) }));
@@ -373,7 +382,8 @@ export class SettlementService {
 
     async listSnapshots(userId, { limit = null, before = null, from = null, to = null } = {}) {
         const size = pageSize(limit);
-        const rows = await this.settlementRepository.listSnapshots(userId, { before, from, to, limit: size + 1 });
+        const desde = laterDate(from, await this.#inicioDelHistorial(userId));
+        const rows = await this.settlementRepository.listSnapshots(userId, { before, from: desde, to, limit: size + 1 });
         const { items, next } = takePage(rows, size);
         return {
             items: items.map((r) => ({ ...r, totals: parseJson(r.totals, { byCurrency: {}, entities: 0, items: 0 }) })),
@@ -384,7 +394,13 @@ export class SettlementService {
     async getSnapshot(userId, id) {
         const snapshot = await this.settlementRepository.getSnapshot(userId, id);
         if (!snapshot) throw customError(ErrorCode.SNAPSHOT_NOT_FOUND);
+        const desde = await this.#inicioDelHistorial(userId);
+        if (desde && new Date(snapshot.finished_at) < desde) throw customError(ErrorCode.PLAN_HISTORY_LIMIT);
         return this.#withPaymentStatus(normalizeSnapshot(snapshot));
+    }
+
+    async #inicioDelHistorial(userId) {
+        return (await this.planesService?.inicioDelHistorial(userId)) ?? null;
     }
 
     async #requireOpenSession(userId, options) {

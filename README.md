@@ -95,6 +95,7 @@ Los orígenes permitidos por CORS están definidos en `index.js`; para consumir 
 | `npm run test:coverage` | Tests con reporte de cobertura |
 | `npm run test:integration` | Tests por HTTP contra un Postgres local temporal (requiere PostgreSQL 17 o superior instalado) |
 | `npm run start:local` | API en el puerto 3100 con una base temporal y sin servicios externos |
+| `npm run plan:set -- <email> <GRATIS\|PAGO>` | Cambia a mano el plan de un usuario (no hay cobro integrado) |
 | `npm run evidence:load -- <carpeta>` | Prueba de carga local |
 | `npm run evidence:resilience -- <carpeta>` | Prueba local de caídas, backup y restauración |
 | `npx eslint .` | Lint |

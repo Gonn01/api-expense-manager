@@ -61,6 +61,33 @@ describe("aprobación", () => {
         expect(tipos).toEqual(["CREATION", "LINK", "PURCHASE_CREATED"]);
     });
 
+    it("al aceptar un gasto con cuotas pagas las confirma sin pasos aparte", async () => {
+        const expense = await createExpense(ana, shared.ownerEntity, { name: "Con pagos", payed_quotas: 2 });
+        const [row] = await executeQuery("SELECT id FROM purchases WHERE shared_from_id = $1", [expense]);
+        const copy = Number(row.id);
+
+        const pendientes = await beto.get("/notificaciones/pendientes");
+        const recibido = pendientes.data.recibidos.find((r) => Number(r.id) === copy);
+        expect(recibido.pending_payments).toBe(2);
+        expect(pendientes.data.pagos.porConfirmar).toHaveLength(0);
+
+        const [entidadDeBeto] = await executeQuery("SELECT financial_entity_id FROM purchases WHERE id = $1", [
+            shared.copyId,
+        ]);
+        const aprobado = await beto.post(`/notificaciones/pendientes/${copy}/aprobar`, {
+            financial_entity_id: Number(entidadDeBeto.financial_entity_id),
+        });
+
+        expect(aprobado.status).toBe(200);
+        expect(aprobado.data.confirmed_payments).toBe(2);
+        expect(await countMovements(expense, "PENDING_PAYMENT")).toBe(0);
+        expect(await countMovements(expense, "PAYMENT")).toBe(2);
+        expect(await countMovements(copy, "PAYMENT")).toBe(2);
+        expect(await paidQuotas(beto, copy)).toBe(2);
+        const despues = await beto.get("/notificaciones/pendientes");
+        expect(despues.data.pagos.porConfirmar).toHaveLength(0);
+    });
+
     it("un tercero no puede aprobar", async () => {
         const otro = await createSharedExpense(ana, carla);
         await executeQuery("UPDATE purchases SET status = 'PENDING_APPROVAL' WHERE id = $1", [otro.copyId]);

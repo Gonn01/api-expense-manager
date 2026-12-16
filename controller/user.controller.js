@@ -82,6 +82,15 @@ export class UserController {
         }
     };
 
+    getPlan = async (req, res) => {
+        try {
+            const plan = await this.userService.getPlan(req.session.userId);
+            return res.json({ data: plan });
+        } catch (err) {
+            return handleError(res, err);
+        }
+    };
+
     getPasswordStatus = async (req, res) => {
         try {
             const status = await this.userService.getPasswordStatus(req.session.userId);

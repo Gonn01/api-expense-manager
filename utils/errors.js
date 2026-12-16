@@ -81,6 +81,13 @@ const CATALOG = Object.freeze({
     PARTIAL_PAYMENT_NOT_LESS: { status: HttpStatus.BAD_REQUEST, message: "Lo pagado tiene que ser menor que el total marcado de la entidad: si pagaste todo, no es un pago parcial." },
     PARTIAL_PAYMENT_SHARED: { status: HttpStatus.CONFLICT, message: "El pago parcial no está disponible en una entidad vinculada ni con gastos compartidos marcados." },
 
+    PLAN_ENTITY_LIMIT: { status: HttpStatus.FORBIDDEN, message: "El plan Gratis permite hasta 10 entidades. Pasate al plan Pago para crear más." },
+    PLAN_EXPENSE_LIMIT: { status: HttpStatus.FORBIDDEN, message: "El plan Gratis permite hasta 50 gastos activos. Finalizá o eliminá alguno, o pasate al plan Pago." },
+    PLAN_CATEGORY_LIMIT: { status: HttpStatus.FORBIDDEN, message: "El plan Gratis permite hasta 5 categorías propias. Pasate al plan Pago para crear más." },
+    PLAN_LINK_LIMIT: { status: HttpStatus.FORBIDDEN, message: "El plan Gratis permite compartir con hasta 2 personas. Pasate al plan Pago para vincular más." },
+    PLAN_NOTIFICATIONS_NOT_INCLUDED: { status: HttpStatus.FORBIDDEN, message: "Las notificaciones son parte del plan Pago." },
+    PLAN_HISTORY_LIMIT: { status: HttpStatus.FORBIDDEN, message: "El plan Gratis muestra los cierres de los últimos 3 meses. Pasate al plan Pago para ver todo el historial." },
+
     NOTIFICATION_NOT_FOUND: { status: HttpStatus.NOT_FOUND, message: "Notificación no encontrada" },
     NOTIFICATION_WITHOUT_ACTION: { status: HttpStatus.CONFLICT, message: "Esta notificación no tiene nada para responder." },
 

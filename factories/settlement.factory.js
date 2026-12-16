@@ -9,6 +9,7 @@ import { GastosRepository } from "../repositories/gastos.repository.js";
 import { MovementsRepository } from "../repositories/movements.repository.js";
 import { EntidadesFinancierasRepository } from "../repositories/entidades-financieras.repository.js";
 import { CategoriasRepository } from "../repositories/categorias.repository.js";
+import { makePlanesService } from "./planes.factory.js";
 
 export function makeSettlementController() {
     const settlementRepository = new SettlementRepository();
@@ -32,6 +33,11 @@ export function makeSettlementController() {
         pausaGastosService: new PausaGastosService({ gastosRepository, movementsRepository, settlementRepository }),
     });
 
-    const settlementService = new SettlementService({ settlementRepository, gastosService, movementsRepository });
+    const settlementService = new SettlementService({
+        settlementRepository,
+        gastosService,
+        movementsRepository,
+        planesService: makePlanesService(),
+    });
     return new SettlementController(settlementService);
 }

@@ -9,6 +9,7 @@ import { GastosService } from "../services/gastos.service.js";
 import { PagosCompartidosService } from "../services/pagos-compartidos.service.js";
 import { EdicionesCompartidasService } from "../services/ediciones-compartidas.service.js";
 import { PausaGastosService } from "../services/pausa-gastos.service.js";
+import { makePlanesService } from "./planes.factory.js";
 
 export function makeGastosService() {
     const gastosRepository = new GastosRepository();
@@ -44,6 +45,7 @@ export function makeGastosService() {
         edicionesRepository,
         edicionesCompartidasService,
         pausaGastosService,
+        planesService: makePlanesService(),
     });
 }
 

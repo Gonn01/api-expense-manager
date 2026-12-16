@@ -19,6 +19,7 @@ const PENDING_MIGRATIONS = [
     fileURLToPath(new URL("../../../migrations/manual/2026-12-06_financial_entities_user_idx.sql", import.meta.url)),
     fileURLToPath(new URL("../../../migrations/manual/2026-12-07_gastos_monto_variable.sql", import.meta.url)),
     fileURLToPath(new URL("../../../migrations/manual/2026-12-07_pago_parcial_entidad.sql", import.meta.url)),
+    fileURLToPath(new URL("../../../migrations/manual/2026-12-15_planes.sql", import.meta.url)),
 ];
 const DB_USER = "integration";
 const DB_NAME = "integration";

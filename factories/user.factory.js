@@ -5,6 +5,7 @@ import { UserService } from "../services/user.service.js";
 import { makeAuthRateLimitService } from "./auth-rate-limit.factory.js";
 import { makeEntidadesFinancierasService } from "./entidades-financieras.factory.js";
 import { makeFirebaseIdentity } from "./firebase-identity.factory.js";
+import { makePlanesService } from "./planes.factory.js";
 
 export function makeUserController() {
     const userRepository = new UserRepository();
@@ -15,6 +16,7 @@ export function makeUserController() {
         identity: makeFirebaseIdentity(),
         entidadesService: makeEntidadesFinancierasService(),
         movementsRepository: new MovementsRepository(),
+        planesService: makePlanesService(),
     });
 
     const userController = new UserController(userService);

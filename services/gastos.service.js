@@ -44,8 +44,10 @@ export class GastosService {
         edicionesRepository,
         edicionesCompartidasService,
         pausaGastosService,
+        planesService = null,
         runInTransaction = withTransaction,
     }) {
+        this.planesService = planesService;
         this.pausaGastosService = pausaGastosService;
         this.edicionesRepository = edicionesRepository;
         this.edicionesCompartidasService = edicionesCompartidasService;
@@ -954,6 +956,7 @@ export class GastosService {
         const entidadLogs = [];
 
         const created = await this.tx(async () => {
+            await this.planesService?.assertPuedeCrearGasto(userId);
             await this.entidadesFinancierasRepository.lockEntities(
                 [financial_entity_id, usaEntidadPago ? payment_entity_id : null],
                 userId,

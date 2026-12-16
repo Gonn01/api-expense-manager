@@ -32,15 +32,18 @@ export class NotificacionesService {
         notificacionesRepository,
         gastosService = null,
         entidadesService = null,
+        planesService = null,
         runInTransaction = withTransaction,
     }) {
         this.notificacionesRepository = notificacionesRepository;
         this.gastosService = gastosService;
         this.entidadesService = entidadesService;
+        this.planesService = planesService;
         this.tx = runInTransaction;
     }
 
     async listar(userId, { limit, before } = {}) {
+        await this.planesService?.assertIncluyeNotificaciones(userId);
         if (before !== undefined && !/^\d+$/.test(String(before))) throw idInvalido("before");
 
         const limite = normalizarLimite(limit);
@@ -58,12 +61,14 @@ export class NotificacionesService {
     }
 
     async marcarLeida(id, userId) {
+        await this.planesService?.assertIncluyeNotificaciones(userId);
         if (!/^\d+$/.test(String(id))) throw idInvalido("id");
         await this.notificacionesRepository.marcarLeida(id, userId);
         return { unread_count: await this.notificacionesRepository.contarNoLeidas(userId) };
     }
 
     async responderEliminacion(id, userId, eliminar) {
+        await this.planesService?.assertIncluyeNotificaciones(userId);
         if (!/^\d+$/.test(String(id))) throw idInvalido("id");
         if (typeof eliminar !== "boolean") {
             throw customError(ErrorCode.VALIDATION_ERROR, {
@@ -122,6 +127,7 @@ export class NotificacionesService {
     }
 
     async marcarTodasLeidas(userId) {
+        await this.planesService?.assertIncluyeNotificaciones(userId);
         await this.notificacionesRepository.marcarTodasLeidas(userId);
         return { unread_count: 0 };
     }

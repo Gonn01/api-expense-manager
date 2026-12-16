@@ -49,6 +49,7 @@ npm run test:watch           # vitest watch mode
 npm run test:coverage        # vitest run --coverage
 npm run test:integration     # HTTP tests against a temporary local Postgres (needs PostgreSQL 17+ binaries; PG_BIN overrides their folder)
 npm run start:local          # API on port 3100 with a temporary local Postgres and no external services
+npm run plan:set -- <email> <GRATIS|PAGO>  # switch a user's plan by hand (there is no billing)
 npm run evidence:load -- <dir>        # local load test, writes carga.json
 npm run evidence:resilience -- <dir>  # local failure and backup test, writes recuperacion.json
 npx vitest run tests/gastos.controller.test.js              # run a single test file
@@ -94,11 +95,13 @@ There is no DI container/framework — factories instantiate everything by hand.
 
 **Pagination**: lists that grow without bound (entity expenses per state, entity history, expense history, settlement snapshots, notifications) are cursor-paginated on a stable order that breaks ties by `id`, never by offset. Use `utils/pagination.js` (`parsePageParams`, `pageSize`: 10 by default, 100 max; `takePage` over `limit + 1` rows) and answer `{ items, next_before | next_after }`. Search, filters and date ranges are applied in SQL (or in the service before cutting the page), never left to the client. The dashboard is deliberately not paginated. Details in `.claude/guides/arquitectura-api.md` (section 3).
 
-**Notifications**: `triggerCompartidos` (`utils/pusher.js`) also stores every `PusherEvent` for its recipient in `notifications` after COMMIT, except the actor's own action (`utils/notifications.js`).
+**Plans**: `users.plan` is the Postgres enum `user_plan`: `PAGO` (default, no limits) or `GRATIS` (never expires, limited). `PlanesService` (`services/planes.service.js`) enforces the free limits from `utils/planes.js` (`LIMITES_GRATIS`) with 403 `PLAN_*` errors: call its `assert*` methods inside the creating transaction, before locking entities. It is injected (optional) into the entities, expenses, categories, settlement, notifications and user services, and the notification recorder and push sender skip `GRATIS` users (no notifications on the free plan; realtime sync events and pending shared requests are unaffected); `GET /user/plan` returns `{ plan, limits, usage }`. Integration tests create `PAGO` users unless `createUser(name, { plan: "GRATIS" })`. Rules in `docs/requerimientos-funcionales.md` (PLN) in the web repo.
+
+**Notifications**: `triggerCompartidos` (`utils/pusher.js`) also stores every `PusherEvent` for its recipient in `notifications` after COMMIT, except the actor's own action and recipients on the `GRATIS` plan (`utils/notifications.js`).
 
 **Realtime channels**: each user has a private channel, `private-notificaciones-<userId>` (`userChannel` in `utils/pusher.js`). `POST /user/realtime-auth` signs only the channel of the session user. `utils/realtime-payload.js` publishes only IDs; names stay in the stored notification.
 
-**Push**: `triggerCompartidos` (`utils/pusher.js`) also sends an Android push through Pusher Beams (`utils/push-notifications.js`) after COMMIT. A new Pusher event needs its text in `utils/push-messages.js`.
+**Push**: `triggerCompartidos` (`utils/pusher.js`) also sends an Android push through Pusher Beams (`utils/push-notifications.js`) after COMMIT, except to `GRATIS` users. A new Pusher event needs its text in `utils/push-messages.js`.
 
 **Migrations**: there is no schema-migration tool (no Prisma/Knex/node-pg-migrate); the Postgres schema is managed outside this repo. Schema changes are written as `migrations/manual/<date>_<reason>.sql` and run by hand against the database before deploying the code that needs them.
 

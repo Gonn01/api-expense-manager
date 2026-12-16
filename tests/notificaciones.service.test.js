@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NotificacionesService } from "../services/notificaciones.service.js";
-import { datosDeNotificacion, debeNotificar } from "../utils/notifications.js";
+import { createNotificationRecorder, datosDeNotificacion, debeNotificar } from "../utils/notifications.js";
 import { ErrorCode } from "../utils/errors.js";
 
 vi.mock("../db.js", () => ({ executeQuery: vi.fn(), withTransaction: (fn) => fn() }));
@@ -19,6 +19,26 @@ describe("NotificacionesService", () => {
             marcarTodasLeidas: vi.fn(async () => []),
         };
         service = new NotificacionesService({ notificacionesRepository });
+    });
+
+    it("el plan Gratis no tiene bandeja de notificaciones", async () => {
+        const planesService = {
+            assertIncluyeNotificaciones: vi.fn(async () => {
+                throw Object.assign(new Error("plan"), { code: ErrorCode.PLAN_NOTIFICATIONS_NOT_INCLUDED });
+            }),
+        };
+        service = new NotificacionesService({ notificacionesRepository, planesService });
+
+        for (const accion of [
+            () => service.listar(7),
+            () => service.marcarLeida("1", 7),
+            () => service.marcarTodasLeidas(7),
+            () => service.responderEliminacion("1", 7, true),
+        ]) {
+            await expect(accion()).rejects.toMatchObject({ code: ErrorCode.PLAN_NOTIFICATIONS_NOT_INCLUDED });
+        }
+        expect(notificacionesRepository.listar).not.toHaveBeenCalled();
+        expect(notificacionesRepository.marcarTodasLeidas).not.toHaveBeenCalled();
     });
 
     it("pide una fila extra e informa el cursor si hay más", async () => {
@@ -189,6 +209,16 @@ describe("reglas de notificación", () => {
         expect(debeNotificar(5, "edicion.aprobada", { actorId: "5" })).toBe(false);
         expect(debeNotificar(5, "otro.evento", {})).toBe(false);
         expect(debeNotificar(5, "edicion.aprobada", { actorId: 6 })).toBe(true);
+    });
+
+    it("no guarda avisos de un usuario sin notificaciones en su plan", async () => {
+        const repository = { create: vi.fn(async () => [{ id: 9 }]), getGastoContext: vi.fn(async () => []) };
+        const gratis = createNotificationRecorder(repository, async () => false);
+        const pago = createNotificationRecorder(repository, async () => true);
+
+        expect(await gratis(5, "edicion.aprobada", { actorId: 6 })).toBeNull();
+        expect(repository.create).not.toHaveBeenCalled();
+        expect(await pago(5, "edicion.aprobada", { actorId: 6 })).toEqual({ id: 9 });
     });
 
     it("guarda solo los campos conocidos y sin nulos", () => {

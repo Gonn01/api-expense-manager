@@ -188,15 +188,21 @@ export class CompartidosService {
             await Promise.all([
                 this.gastosRepository.updateStatus(gasto.shared_from_id, ExpenseStatus.ACTIVE),
                 this.#logEstadoCompartido([gastoId, gasto.shared_from_id], MovementType.SHARED_APPROVED, userId),
-                notif && triggerCompartidos(notif.sender_user_id, PusherEvent.COMPARTIDO_APROBADO, {
+            ]);
+
+            const confirmedPayments =
+                (await this.pagosCompartidosService?.confirmarAlAceptar(gasto.shared_from_id, gastoId)) ?? 0;
+
+            if (notif) {
+                await triggerCompartidos(notif.sender_user_id, PusherEvent.COMPARTIDO_APROBADO, {
                     gastoId,
                     entityId: notif.sender_entity_id,
                     receiverName: notif.receiver_name,
                     gastoName: notif.gasto_name,
-                }),
-            ]);
+                });
+            }
 
-            return updated;
+            return { ...updated, confirmed_payments: confirmedPayments };
         });
     }
 

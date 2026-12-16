@@ -41,10 +41,13 @@ async function completarDatos(repository, userId, event, data) {
     };
 }
 
-export const createNotificationRecorder = (repository) =>
+const todoIncluido = async () => true;
+
+export const createNotificationRecorder = (repository, incluyeNotificaciones = todoIncluido) =>
     async function registrarNotificacion(userId, event, data = {}) {
         if (!debeNotificar(userId, event, data)) return null;
         try {
+            if (!(await incluyeNotificaciones(userId))) return null;
             const completos = await completarDatos(repository, userId, event, data);
             const [row] = await repository.create(userId, event, datosDeNotificacion(completos));
             return row ?? null;

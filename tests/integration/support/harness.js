@@ -47,11 +47,11 @@ export async function resetDatabase() {
     sentEvents.length = 0;
 }
 
-export async function createUser(name) {
+export async function createUser(name, { plan = "PAGO" } = {}) {
     const email = `${name.toLowerCase()}@test.com`;
     const [row] = await executeQuery(
-        "INSERT INTO users (name, email, password) VALUES ($1, $2, 'hash') RETURNING id",
-        [name, email],
+        "INSERT INTO users (name, email, password, plan) VALUES ($1, $2, 'hash', $3) RETURNING id",
+        [name, email, plan],
     );
     const id = Number(row.id);
     const token = jwt.sign({ userId: id, tokenVersion: 0 }, process.env.JWT_SECRET);

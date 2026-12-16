@@ -177,6 +177,12 @@ export class PagosCompartidosService {
         );
     }
 
+    async confirmarAlAceptar(originalId, copiaId) {
+        const pendientes = await this.movementsRepository.getPendingPaymentsByPurchases([originalId]);
+        await this.#confirmarPendientes(pendientes.map((pend) => ({ pend, copiaId })));
+        return pendientes.length;
+    }
+
     async rechazar(movementId, userId) {
         return this.tx(async () => {
             const { pend, actorName, session } = await this.#inicioRespuesta(movementId, userId);

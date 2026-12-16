@@ -335,14 +335,15 @@ export class SettlementRepository {
         );
     }
 
-    async listSnapshotsForCharts(userId, { limit, before = null }) {
+    async listSnapshotsForCharts(userId, { limit, before = null, since = null }) {
         return await executeQuery(
             `SELECT id, month, finished_at, items
              FROM settlement_snapshots
              WHERE user_id = $1 AND ($2::int IS NULL OR id < $2::int)
+               AND ($4::timestamptz IS NULL OR finished_at >= $4::timestamptz)
              ORDER BY id DESC
              LIMIT $3`,
-            [userId, before, limit],
+            [userId, before, limit, since],
         );
     }
 

@@ -94,6 +94,22 @@ describe("CompartidosService.aprobar: vínculo con el emisor", () => {
         expect(gastosRepository.updateStatus).toHaveBeenCalledWith(GASTO.shared_from_id, "ACTIVE");
     });
 
+    it("al aprobar confirma en la copia los pagos pendientes del emisor y devuelve cuántos", async () => {
+        const pagosCompartidosService = { confirmarAlAceptar: vi.fn(async () => 2) };
+        service = new CompartidosService({
+            gastosRepository,
+            entidadesFinancierasRepository,
+            movementsRepository,
+            pagosCompartidosService,
+            runInTransaction: (fn) => fn(),
+        });
+
+        const result = await service.aprobar(GASTO.id, RECEPTOR, 7, null);
+
+        expect(pagosCompartidosService.confirmarAlAceptar).toHaveBeenCalledWith(GASTO.shared_from_id, GASTO.id);
+        expect(result.confirmed_payments).toBe(2);
+    });
+
     it("vincula la entidad nueva una sola vez", async () => {
         entidadesFinancierasRepository.getById.mockResolvedValue([{ id: 9, user_id: RECEPTOR, linked_user_id: EMISOR }]);
 

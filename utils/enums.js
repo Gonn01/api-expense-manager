@@ -83,6 +83,11 @@ export const EntityExpenseState = Object.freeze({
     PAUSADOS: "pausados",
 });
 
+export const Plan = Object.freeze({
+    GRATIS: "GRATIS",
+    PAGO: "PAGO",
+});
+
 export const ExpenseType = Object.freeze({
     EGRESO: "EGRESO",
     INGRESO: "INGRESO",

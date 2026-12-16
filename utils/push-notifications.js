@@ -39,10 +39,13 @@ const pushLanguageOf = async (userRepository, userId) => {
     }
 };
 
-export const createPushSender = (userRepository) =>
+const todoIncluido = async () => true;
+
+export const createPushSender = (userRepository, incluyeNotificaciones = todoIncluido) =>
     async function sendPush(userId, event, data = {}) {
         if (!isPushConfigured() || isOwnPushAction(userId, data)) return;
         try {
+            if (!(await incluyeNotificaciones(userId))) return;
             const message = buildPushMessage(event, data, await pushLanguageOf(userRepository, userId));
             if (!message) return;
             await getClient().publishToUsers([String(userId)], {
