@@ -26,6 +26,7 @@ describe("EntidadesFinancierasService: eliminar y restaurar en cascada", () => {
             getByIds: vi.fn(async () => [{ id: ENTIDAD, user_id: USER }]),
             deleteMany: vi.fn(async () => [{ id: ENTIDAD }]),
             restaurar: vi.fn(async () => [{ id: ENTIDAD, deleted: false }]),
+            findByName: vi.fn(async () => []),
             findByLinkedUser: vi.fn(async () => [{ id: 70 }]),
         };
         vi.mocked(triggerCompartidos).mockClear();
@@ -271,6 +272,18 @@ describe("EntidadesFinancierasService: eliminar y restaurar en cascada", () => {
             { gastoId: 10, movementType: "UNSHARED", createdByUserId: USER },
             { gastoId: 20, movementType: "UNSHARED", createdByUserId: USER },
         ]);
+    });
+
+    it("no restaura una entidad si ya hay otra activa con el mismo nombre", async () => {
+        entidadesFinancierasRepository.restaurar.mockResolvedValue([{ id: ENTIDAD, name: "Beto" }]);
+        entidadesFinancierasRepository.findByName.mockResolvedValue([{ id: 99, name: "Beto" }]);
+
+        await expect(service.restaurar(ENTIDAD, USER)).rejects.toMatchObject({
+            code: ErrorCode.ENTITY_ALREADY_EXISTS,
+            details: { entity_name: "Beto" },
+        });
+        expect(entidadesFinancierasRepository.findByName).toHaveBeenCalledWith(USER, "Beto", ENTIDAD);
+        expect(gastosRepository.restoreByEntidad).not.toHaveBeenCalled();
     });
 
     it("restaurar una entidad inexistente o que no está eliminada responde ENTITY_NOT_FOUND", async () => {

@@ -33,7 +33,6 @@ describe("NotificacionesService", () => {
             () => service.listar(7),
             () => service.marcarLeida("1", 7),
             () => service.marcarTodasLeidas(7),
-            () => service.responderEliminacion("1", 7, true),
         ]) {
             await expect(accion()).rejects.toMatchObject({ code: ErrorCode.PLAN_NOTIFICATIONS_NOT_INCLUDED });
         }

@@ -207,7 +207,7 @@ describe("eliminar la cuenta", () => {
         const res = makeRes();
 
         await new UserController(userService).deleteAccount(
-            { body: { password: "p", id_token: "t" }, session: { userId: 7 } },
+            { headers: {}, body: { password: "p", id_token: "t" }, session: { userId: 7 } },
             res,
         );
 

@@ -62,3 +62,40 @@ describe("crear una entidad vinculada", () => {
         expect(sinVincular.data.linked_user_id).toBeNull();
     });
 });
+
+describe("restaurar una entidad que estaba vinculada", () => {
+    async function eliminarYCrearOtra(nombreNuevo) {
+        const vieja = await createEntity(ana, "Beto");
+        await ana.put(`/entidades-financieras/${vieja}/vincular-usuario`, { email: beto.email });
+        await ana.delete(`/entidades-financieras/${vieja}`);
+        const nueva = await createEntity(ana, nombreNuevo);
+        await ana.put(`/entidades-financieras/${nueva}/vincular-usuario`, { email: beto.email });
+        return { vieja, nueva };
+    }
+
+    it("vuelve sin vínculo y la nueva sigue vinculada", async () => {
+        const { vieja, nueva } = await eliminarYCrearOtra("Beto nuevo");
+
+        const restaurada = await ana.put(`/entidades-financieras/${vieja}/restaurar`);
+        expect(restaurada.status).toBe(200);
+
+        const vinculos = new Map((await entidadesDe(ana)).map((e) => [Number(e.id), e.linked_user_id]));
+        expect(vinculos.get(vieja)).toBeNull();
+        expect(Number(vinculos.get(nueva))).toBe(beto.id);
+
+        const vincular = await ana.put(`/entidades-financieras/${vieja}/vincular-usuario`, { email: beto.email });
+        expect(vincular.code).toBe(ErrorCode.ENTITY_ALREADY_LINKED);
+    });
+
+    it("no se puede restaurar mientras la nueva tenga el mismo nombre", async () => {
+        const { vieja, nueva } = await eliminarYCrearOtra("beto");
+
+        const rechazada = await ana.put(`/entidades-financieras/${vieja}/restaurar`);
+        expect(rechazada.code).toBe(ErrorCode.ENTITY_ALREADY_EXISTS);
+        const [fila] = await executeQuery("SELECT deleted FROM financial_entities WHERE id = $1", [vieja]);
+        expect(fila.deleted).toBe(true);
+
+        await ana.put(`/entidades-financieras/${nueva}`, { name: "Beto actual" });
+        expect((await ana.put(`/entidades-financieras/${vieja}/restaurar`)).status).toBe(200);
+    });
+});

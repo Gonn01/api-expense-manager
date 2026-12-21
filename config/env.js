@@ -11,6 +11,7 @@ export const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID;
 export const FIREBASE_WEB_API_KEY = process.env.FIREBASE_WEB_API_KEY;
 export const FIREBASE_CLIENT_EMAIL = process.env.FIREBASE_CLIENT_EMAIL;
 export const FIREBASE_PRIVATE_KEY = normalizePrivateKey(process.env.FIREBASE_PRIVATE_KEY);
+export const WEB_PROXY_SECRET = process.env.WEB_PROXY_SECRET;
 export const PORT = process.env.PORT || 3000;
 export const PUSHER_APP_ID = process.env.PUSHER_APP_ID;
 export const PUSHER_KEY = process.env.PUSHER_KEY;

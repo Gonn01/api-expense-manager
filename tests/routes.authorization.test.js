@@ -225,4 +225,10 @@ describe("rutas públicas", () => {
 
         expect(response.status).not.toBe(401);
     });
+
+    it("cerrar sesión no exige token", async () => {
+        const response = await request("post", "/auth/logout", { body: {} });
+
+        expect(response.status).toBe(200);
+    });
 });

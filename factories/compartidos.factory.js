@@ -7,6 +7,7 @@ import { EdicionesCompartidasRepository } from "../repositories/ediciones-compar
 import { GastosRepository } from "../repositories/gastos.repository.js";
 import { EntidadesFinancierasRepository } from "../repositories/entidades-financieras.repository.js";
 import { MovementsRepository } from "../repositories/movements.repository.js";
+import { NotificacionesRepository } from "../repositories/notificaciones.repository.js";
 import { SettlementRepository } from "../repositories/settlement.repository.js";
 
 export function makeCompartidosController() {
@@ -36,6 +37,7 @@ export function makeCompartidosController() {
         pagosCompartidosService,
         settlementRepository,
         edicionesCompartidasService,
+        notificacionesRepository: new NotificacionesRepository(),
     });
 
     return new CompartidosController(compartidosService);

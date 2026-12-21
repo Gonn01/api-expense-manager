@@ -108,6 +108,14 @@ export class EntidadesFinancierasService {
       const rows = await this.entidadesFinancierasRepository.restaurar(id, userId);
       if (!rows.length) throw customError(ErrorCode.ENTITY_NOT_FOUND);
 
+      const [mismoNombre] = await this.entidadesFinancierasRepository.findByName(userId, rows[0].name, id);
+      if (mismoNombre) {
+        throw customError(ErrorCode.ENTITY_ALREADY_EXISTS, {
+          message: `Ya tenés una entidad activa llamada "${mismoNombre.name}". Cambiale el nombre para restaurar esta.`,
+          details: { entity_name: mismoNombre.name },
+        });
+      }
+
       const restored = await this.gastosRepository.restoreByEntidad(id);
       const restoredIds = restored.map((g) => g.id);
       const pares = await this.gastosRepository.detachShares(restoredIds);

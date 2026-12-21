@@ -20,6 +20,7 @@ export class CompartidosService {
         pagosCompartidosService,
         settlementRepository,
         edicionesCompartidasService,
+        notificacionesRepository = null,
         runInTransaction = withTransaction,
     }) {
         this.gastosRepository = gastosRepository;
@@ -28,16 +29,18 @@ export class CompartidosService {
         this.pagosCompartidosService = pagosCompartidosService;
         this.settlementRepository = settlementRepository;
         this.edicionesCompartidasService = edicionesCompartidasService;
+        this.notificacionesRepository = notificacionesRepository;
         this.tx = runInTransaction;
     }
 
     async getCompartidos(userId) {
-        const [recibidos, emitidos, pagosRows, reversionesRows, ediciones] = await Promise.all([
+        const [recibidos, emitidos, pagosRows, reversionesRows, ediciones, bajas] = await Promise.all([
             this.gastosRepository.getCompartidosRecibidos(userId),
             this.gastosRepository.getCompartidosEmitidos(userId),
             this.gastosRepository.getPagosCompartidos(userId),
             this.gastosRepository.getReversionesCompartidas(userId),
             this.edicionesCompartidasService?.listar(userId) ?? { porConfirmar: [], esperando: [] },
+            this.notificacionesRepository?.listarBajasPorResponder(userId) ?? [],
         ]);
 
         const pagos = { porConfirmar: [], esperando: [] };
@@ -52,7 +55,7 @@ export class CompartidosService {
             else reversiones.porConfirmar.push(r);
         }
 
-        return { recibidos, emitidos: emitidos.map(conDatosDeEdicion), pagos, reversiones, ediciones };
+        return { recibidos, emitidos: emitidos.map(conDatosDeEdicion), pagos, reversiones, ediciones, bajas };
     }
 
     async solicitarEdicion(gastoId, userId, input) {
@@ -103,12 +106,10 @@ export class CompartidosService {
         );
     }
 
-    async #vincularAlEmisor(entityId, userId, senderUserId) {
+    async #entidadVinculadaAlEmisor(userId, senderUserId) {
         await this.entidadesFinancierasRepository.lockLinksOf(userId);
-        const yaVinculada = await this.entidadesFinancierasRepository.findByLinkedUser(userId, senderUserId);
-        if (yaVinculada.length) return;
-
-        await this.#vincularYRegistrar(entityId, userId, senderUserId);
+        const [vinculada] = await this.entidadesFinancierasRepository.findByLinkedUser(userId, senderUserId);
+        return vinculada ?? null;
     }
 
     async #vincularYRegistrar(entityId, userId, senderUserId) {
@@ -144,8 +145,9 @@ export class CompartidosService {
         return this.tx(async () => {
             const gasto = await this.#copiaPendienteBloqueada(gastoId, userId);
 
-            let entityId = financialEntityId ?? null;
             const [sender] = await this.gastosRepository.getEntityOwnerByPurchaseId(gasto.shared_from_id);
+            const vinculada = sender ? await this.#entidadVinculadaAlEmisor(userId, sender.user_id) : null;
+            let entityId = vinculada?.id ?? financialEntityId ?? null;
 
             if (!entityId && newEntityName) {
                 const [newEntity] = await this.entidadesFinancierasRepository.create(newEntityName, userId);
@@ -160,8 +162,8 @@ export class CompartidosService {
             const entidad = await this.entidadesFinancierasRepository.getById(entityId, userId);
             if (!entidad.length) throw customError(ErrorCode.ENTITY_NOT_FOUND_OR_NOT_OWNED);
 
-            if (sender && !entidad[0].linked_user_id) {
-                await this.#vincularAlEmisor(entityId, userId, sender.user_id);
+            if (sender && !vinculada && financialEntityId && !entidad[0].linked_user_id) {
+                await this.#vincularYRegistrar(entityId, userId, sender.user_id);
             }
 
             const [[updated], notifRows] = await Promise.all([

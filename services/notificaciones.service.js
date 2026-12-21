@@ -68,7 +68,6 @@ export class NotificacionesService {
     }
 
     async responderEliminacion(id, userId, eliminar) {
-        await this.planesService?.assertIncluyeNotificaciones(userId);
         if (!/^\d+$/.test(String(id))) throw idInvalido("id");
         if (typeof eliminar !== "boolean") {
             throw customError(ErrorCode.VALIDATION_ERROR, {

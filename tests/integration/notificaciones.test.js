@@ -107,19 +107,36 @@ describe("notificaciones", () => {
         expect(events(await feed(ana))[0]).toBe("edicion.aprobada");
     });
 
-    it("avisa la postergación de un gasto compartido", async () => {
-        const { ownerExpense } = await createSharedExpense(ana, beto);
+    it("postergar un gasto compartido no le avisa a la otra persona ni cambia su copia", async () => {
+        const { ownerExpense, copyId } = await createSharedExpense(ana, beto);
+        const antes = await feed(beto);
 
         await ana.put(`/gastos/${ownerExpense}/postergar`, { postponed: true });
+        await ana.put(`/gastos/${ownerExpense}/postergar`, { postponed: false });
 
-        expect(events(await feed(beto))[0]).toBe("gasto.postergado");
+        expect((await feed(beto)).items).toHaveLength(antes.items.length);
+        expect((await beto.get(`/gastos/${copyId}`)).data.is_postponed).toBe(false);
+    });
+
+    it("pagar varias cuotas juntas y confirmarlas juntas avisa una sola vez a cada persona", async () => {
+        const { ownerExpense, copyId } = await createSharedExpense(ana, beto);
+
+        await ana.post(`/gastos/${ownerExpense}/settle-quota`, { quotas: 2 });
+        const pendientes = (await feed(beto)).items.filter((item) => item.event === "pago.pendiente");
+        expect(pendientes).toHaveLength(1);
+        expect(pendientes[0].data).toMatchObject({ actorName: "Ana", paymentsCount: 2 });
+
+        await beto.post(`/gastos/${copyId}/settle-quota`, { quotas: 2 });
+        const confirmados = (await feed(ana)).items.filter((item) => item.event === "pago.confirmado");
+        expect(confirmados).toHaveLength(1);
+        expect(confirmados[0].data).toMatchObject({ actorName: "Beto", paymentsCount: 2 });
     });
 
     it("no notifica a quien hizo la acción", async () => {
         const { ownerExpense } = await createSharedExpense(ana, beto);
         const antes = await feed(ana);
 
-        await ana.put(`/gastos/${ownerExpense}/postergar`, { postponed: true });
+        await ana.delete(`/gastos/${ownerExpense}`);
 
         expect((await feed(ana)).items).toHaveLength(antes.items.length);
     });
@@ -185,6 +202,37 @@ describe("ofrecer eliminar el gasto que la otra persona eliminó", () => {
 
         expect(respuesta.data.notification.data.deleteAnswer).toBe("KEPT");
         expect((await beto.get(`/gastos/${shared.copyId}`)).status).toBe(200);
+    });
+
+    it("la pregunta queda en Compartidos hasta que se responde", async () => {
+        const { shared, oferta } = await ofertaDeBeto();
+
+        const { bajas } = (await beto.get("/notificaciones/pendientes")).data;
+        expect(bajas).toHaveLength(1);
+        expect(bajas[0]).toMatchObject({
+            id: oferta.id,
+            event: "compartido.desvinculado",
+            actor_name: "Ana",
+            gasto_name: "Gasto",
+        });
+        expect(Number(bajas[0].gasto_id)).toBe(shared.copyId);
+        expect((await ana.get("/notificaciones/pendientes")).data.bajas).toEqual([]);
+
+        await beto.post(`/notificaciones/${oferta.id}/eliminar-gasto`, { eliminar: false });
+        expect((await beto.get("/notificaciones/pendientes")).data.bajas).toEqual([]);
+    });
+
+    it("la pregunta por la entidad desaparece si la otra persona vuelve a vincularse", async () => {
+        const shared = await createSharedExpense(ana, beto);
+        await ana.delete(`/entidades-financieras/${shared.ownerEntity}`);
+        await settleNotifications();
+        const [baja] = (await beto.get("/notificaciones/pendientes")).data.bajas;
+        expect(baja).toMatchObject({ event: "entidad.eliminada", entity_name: `De ${ana.email}`, gasto_id: null });
+
+        const nueva = await createEntity(ana, "Beto otra vez");
+        await ana.put(`/entidades-financieras/${nueva}/vincular-usuario`, { email: beto.email });
+
+        expect((await beto.get("/notificaciones/pendientes")).data.bajas).toEqual([]);
     });
 
     it("otro usuario no puede responder", async () => {

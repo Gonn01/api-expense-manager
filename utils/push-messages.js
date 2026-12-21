@@ -10,9 +10,13 @@ const CATALOG = Object.freeze({
         otherPerson: "La otra persona",
         aUser: "Un usuario",
         unsharedConfirmed: "Tus pagos pendientes quedaron confirmados.",
-        deleteOffer: (who) => `${who} eliminó un gasto compartido. ¿Querés eliminarlo vos también? Respondé en Notificaciones.`,
-        entityDeleteOffer: (who) => `${who} eliminó una entidad compartida con vos. ¿Querés eliminar la tuya y sus gastos también? Respondé en Notificaciones.`,
+        deleteOffer: (who) => `${who} eliminó un gasto compartido. ¿Querés eliminarlo vos también? Respondé en Compartidos.`,
+        entityDeleteOffer: (who) => `${who} eliminó una entidad compartida con vos. ¿Querés eliminar la tuya y sus gastos también? Respondé en Compartidos.`,
         paymentPendingAnonymous: "Tenés un pago para confirmar en Compartidos",
+        severalPayments: {
+            [PusherEvent.PAGO_PENDIENTE]: (who, count) => `${who} registró ${count} pagos. Confirmalos en Compartidos`,
+            [PusherEvent.PAGO_CONFIRMADO]: (who, count) => `${who} confirmó ${count} pagos tuyos`,
+        },
         events: {
             [PusherEvent.COMPARTIDO_NUEVO]: () => "Recibiste un nuevo gasto compartido",
             [PusherEvent.COMPARTIDO_APROBADO]: (who) => `${who} ha aceptado tu gasto`,
@@ -36,8 +40,6 @@ const CATALOG = Object.freeze({
             [PusherEvent.ENTIDAD_VINCULADA]: (who) => `${who} te vinculó a una de sus entidades`,
             [PusherEvent.ENTIDAD_DESVINCULADA]: (who) => `${who} dejó de tener su entidad vinculada con vos`,
             [PusherEvent.ENTIDAD_ELIMINADA]: (who) => `${who} eliminó una entidad que tenía vinculada con vos`,
-            [PusherEvent.EXPENSE_POSTPONED]: (who) => `${who} postergó un gasto compartido`,
-            [PusherEvent.GASTO_POSTERGACION_QUITADA]: (who) => `${who} quitó la postergación de un gasto compartido`,
         },
         pauseEvents: {
             [PusherEvent.EDICION_SOLICITADA]: (who, paused) =>
@@ -59,9 +61,13 @@ const CATALOG = Object.freeze({
         otherPerson: "The other person",
         aUser: "A user",
         unsharedConfirmed: "Your pending payments were confirmed.",
-        deleteOffer: (who) => `${who} deleted a shared expense. Do you want to delete it too? Reply in Notifications.`,
-        entityDeleteOffer: (who) => `${who} deleted an entity shared with you. Do you want to delete yours and its expenses too? Reply in Notifications.`,
+        deleteOffer: (who) => `${who} deleted a shared expense. Do you want to delete it too? Reply in Shared.`,
+        entityDeleteOffer: (who) => `${who} deleted an entity shared with you. Do you want to delete yours and its expenses too? Reply in Shared.`,
         paymentPendingAnonymous: "You have a payment to confirm in Shared",
+        severalPayments: {
+            [PusherEvent.PAGO_PENDIENTE]: (who, count) => `${who} recorded ${count} payments. Confirm them in Shared`,
+            [PusherEvent.PAGO_CONFIRMADO]: (who, count) => `${who} confirmed ${count} of your payments`,
+        },
         events: {
             [PusherEvent.COMPARTIDO_NUEVO]: () => "You received a new shared expense",
             [PusherEvent.COMPARTIDO_APROBADO]: (who) => `${who} accepted your expense`,
@@ -85,8 +91,6 @@ const CATALOG = Object.freeze({
             [PusherEvent.ENTIDAD_VINCULADA]: (who) => `${who} linked you to one of their entities`,
             [PusherEvent.ENTIDAD_DESVINCULADA]: (who) => `${who} no longer has their entity linked to you`,
             [PusherEvent.ENTIDAD_ELIMINADA]: (who) => `${who} deleted an entity that was linked to you`,
-            [PusherEvent.EXPENSE_POSTPONED]: (who) => `${who} postponed a shared expense`,
-            [PusherEvent.GASTO_POSTERGACION_QUITADA]: (who) => `${who} removed the postponement of a shared expense`,
         },
         pauseEvents: {
             [PusherEvent.EDICION_SOLICITADA]: (who, paused) =>
@@ -114,6 +118,11 @@ export function buildPushMessage(event, data = {}, language = DEFAULT_LANGUAGE) 
     const texts = CATALOG[language] ?? CATALOG[DEFAULT_LANGUAGE];
     const render = texts.events[event];
     if (!render) return null;
+
+    const renderSeveral = data.paymentsCount > 1 ? texts.severalPayments[event] : null;
+    if (renderSeveral) {
+        return { title: texts.title, body: renderSeveral(data.actorName || texts.otherPerson, data.paymentsCount) };
+    }
 
     if (event === PusherEvent.PAGO_PENDIENTE && !data.actorName) {
         return { title: texts.title, body: texts.paymentPendingAnonymous };

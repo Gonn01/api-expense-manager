@@ -10,7 +10,7 @@ function makeRes() {
 }
 
 function makeReq(overrides = {}) {
-    return { body: {}, params: {}, ip: "1.2.3.4", ...overrides };
+    return { body: {}, params: {}, headers: {}, ip: "1.2.3.4", ...overrides };
 }
 
 describe("AuthController", () => {

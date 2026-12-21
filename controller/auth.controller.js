@@ -1,4 +1,6 @@
 import { handleError, badRequest } from "../utils/errors.js";
+import { getClientIp } from "../utils/client-ip.js";
+import { closeWebSession, deliverSession } from "../utils/web-session.js";
 
 const isFilledString = (value) => typeof value === "string" && value.trim().length > 0;
 
@@ -16,7 +18,7 @@ export class AuthController {
             }
 
             const result = await this.authService.register(name, email, password, {
-                clientIp: req.ip,
+                clientIp: getClientIp(req),
                 language,
             });
 
@@ -38,11 +40,11 @@ export class AuthController {
                 return badRequest(res, "Faltan campos");
             }
 
-            const response = await this.authService.login(email, password, { clientIp: req.ip });
+            const response = await this.authService.login(email, password, { clientIp: getClientIp(req) });
 
             res.json({
                 message: "Login exitoso",
-                data: response,
+                data: deliverSession(req, res, response),
             });
 
         } catch (err) {
@@ -59,7 +61,7 @@ export class AuthController {
             }
 
             const result = await this.authService.resendVerification(email, password, {
-                clientIp: req.ip,
+                clientIp: getClientIp(req),
                 language,
             });
             res.json({ data: result });
@@ -76,7 +78,7 @@ export class AuthController {
                 return badRequest(res, "Falta el email");
             }
 
-            const result = await this.authService.requestPasswordReset(email, { clientIp: req.ip, language });
+            const result = await this.authService.requestPasswordReset(email, { clientIp: getClientIp(req), language });
             res.json({ data: result });
         } catch (err) {
             return handleError(res, err);
@@ -93,15 +95,19 @@ export class AuthController {
             const response = await this.authService.firebaseLogin(
                 idToken,
                 { password, discardPassword },
-                { clientIp: req.ip },
+                { clientIp: getClientIp(req) },
             );
             res.json({
                 message: "Login exitoso",
-                data: response,
+                data: deliverSession(req, res, response),
             });
 
         } catch (err) {
             return handleError(res, err);
         }
+    };
+    logout = (req, res) => {
+        closeWebSession(req, res);
+        res.json({ data: { closed: true } });
     };
 }

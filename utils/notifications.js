@@ -9,6 +9,7 @@ const CAMPOS_GUARDADOS = [
     "receiverName",
     "gastoName",
     "confirmedPayments",
+    "paymentsCount",
     "entityId",
     "ownGastoId",
     "offerDelete",

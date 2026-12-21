@@ -50,7 +50,7 @@ describe("buildPushMessage", () => {
             "es",
         );
         expect(message.body).toBe(
-            "Juan eliminó un gasto compartido. ¿Querés eliminarlo vos también? Respondé en Notificaciones.",
+            "Juan eliminó un gasto compartido. ¿Querés eliminarlo vos también? Respondé en Compartidos.",
         );
     });
 
@@ -61,7 +61,7 @@ describe("buildPushMessage", () => {
             "es",
         );
         expect(message.body).toBe(
-            "Juan eliminó una entidad compartida con vos. ¿Querés eliminar la tuya y sus gastos también? Respondé en Notificaciones. Tus pagos pendientes quedaron confirmados.",
+            "Juan eliminó una entidad compartida con vos. ¿Querés eliminar la tuya y sus gastos también? Respondé en Compartidos. Tus pagos pendientes quedaron confirmados.",
         );
     });
 
@@ -69,6 +69,14 @@ describe("buildPushMessage", () => {
         expect(buildPushMessage(PusherEvent.PAGO_PENDIENTE, {}, "es").body).toBe(
             "Tenés un pago para confirmar en Compartidos",
         );
+    });
+
+    it("resume varios pagos en un solo texto", () => {
+        const data = { actorName: "Ana", paymentsCount: 3 };
+        expect(buildPushMessage(PusherEvent.PAGO_PENDIENTE, data, "es").body).toBe(
+            "Ana registró 3 pagos. Confirmalos en Compartidos",
+        );
+        expect(buildPushMessage(PusherEvent.PAGO_CONFIRMADO, data, "en").body).toBe("Ana confirmed 3 of your payments");
     });
 
     it("distingue los pedidos de pausa y reanudación de una edición", () => {

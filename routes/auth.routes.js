@@ -10,5 +10,6 @@ router.post("/login", authController.login);
 router.post("/firebase-login", authController.firebaseLogin);
 router.post("/resend-verification", authController.resendVerification);
 router.post("/forgot-password", authController.requestPasswordReset);
+router.post("/logout", authController.logout);
 
 export default router;

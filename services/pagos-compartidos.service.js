@@ -1,5 +1,6 @@
 import { ExpenseStatus, MovementType, PusherEvent } from "../utils/enums.js";
 import { triggerCompartidos } from "../utils/pusher.js";
+import { agruparAvisosDePago } from "../utils/avisos-de-pago.js";
 import { customError, ErrorCode } from "../utils/errors.js";
 import { withTransaction } from "../db.js";
 
@@ -168,11 +169,14 @@ export class PagosCompartidosService {
         if (!items.length) return;
         await this.#confirmarPendientes(items, comment);
         const actorName = await this.#actorName(userId);
+        const avisos = agruparAvisosDePago(
+            items
+                .filter(({ pend }) => pend.created_by_user_id != null)
+                .map(({ pend }) => ({ userId: pend.created_by_user_id, purchaseId: pend.purchase_id })),
+        );
         await Promise.all(
-            items.map(({ pend }) =>
-                this.#notificar(pend.created_by_user_id, PusherEvent.PAGO_CONFIRMADO, pend.purchase_id, userId, {
-                    actorName,
-                }),
+            avisos.map(({ userId: destinatarioId, ...aviso }) =>
+                triggerCompartidos(destinatarioId, PusherEvent.PAGO_CONFIRMADO, { ...aviso, actorName }),
             ),
         );
     }

@@ -6,6 +6,7 @@ import {
     oppositeExpenseType,
 } from "../utils/enums.js";
 import { triggerCompartidos } from "../utils/pusher.js";
+import { agruparAvisosDePago } from "../utils/avisos-de-pago.js";
 import { customError, ErrorCode } from "../utils/errors.js";
 import { computeEditLocks, esOriginalSinAceptar } from "../utils/gasto-edit-locks.js";
 import { cambiosParaContraparte, describirCambios, normalizarCambios } from "../utils/ediciones-compartidas.js";
@@ -66,24 +67,6 @@ export class GastosService {
             await bestEffort(() => this.movementsRepository.createEntidadLog(entidadId, type, detail));
         } catch (err) {
             logRed(`[historial entidad ${entidadId}] no se pudo registrar ${type}: ${err.message}`);
-        }
-    }
-
-    async #avisarContraparte(gastoId, userId, event, data = {}) {
-        try {
-            await bestEffort(async () => {
-                const [sibling] = await this.gastosRepository.getSharedSibling(gastoId);
-                if (!sibling?.counterparty_user_id) return;
-                if (String(sibling.counterparty_user_id) === String(userId)) return;
-                await triggerCompartidos(sibling.counterparty_user_id, event, {
-                    gastoId: sibling.sibling_id,
-                    actorId: userId,
-                    actorName: await this.#nombreDe(userId),
-                    ...data,
-                });
-            });
-        } catch (err) {
-            logRed(`[notificaciones] no se pudo avisar ${event}: ${err.message}`);
         }
     }
 
@@ -1078,12 +1061,6 @@ export class GastosService {
                 type,
                 `${value ? "Postergación agregada" : "Postergación quitada"}: "${current.name}"`,
             ];
-            await this.#avisarContraparte(
-                id,
-                userId,
-                value ? PusherEvent.EXPENSE_POSTPONED : PusherEvent.GASTO_POSTERGACION_QUITADA,
-                { gastoName: current.name },
-            );
             return row;
         });
 
@@ -1233,7 +1210,11 @@ export class GastosService {
                     createdByUserId: userId,
                 });
                 if (!this.#esperaAprobacion(sibling)) {
-                    notifications.push([sibling.counterparty_user_id, gasto.id, sibling.sibling_id]);
+                    notifications.push({
+                        userId: sibling.counterparty_user_id,
+                        purchaseId: gasto.id,
+                        copyId: sibling.sibling_id,
+                    });
                 }
             }
 
@@ -1267,8 +1248,8 @@ export class GastosService {
 
             await Promise.all([
                 this.gastosRepository.clearFavoritesIfFinalized(kept),
-                ...notifications.map(([counterparty, purchaseId, copyId]) =>
-                    triggerCompartidos(counterparty, PusherEvent.PAGO_PENDIENTE, { purchaseId, copyId, actorName }),
+                ...agruparAvisosDePago(notifications).map(({ userId: counterparty, ...aviso }) =>
+                    triggerCompartidos(counterparty, PusherEvent.PAGO_PENDIENTE, { ...aviso, actorName }),
                 ),
             ]);
 
@@ -1331,15 +1312,14 @@ export class GastosService {
             this.#nombreDe(userId),
         ]);
         if (this.#esperaAprobacion(sibling)) return;
-        await Promise.all(
-            restantes.map(() =>
-                triggerCompartidos(sibling.counterparty_user_id, PusherEvent.PAGO_PENDIENTE, {
-                    purchaseId: gasto.id,
-                    copyId: sibling.sibling_id,
-                    actorName,
-                }),
-            ),
+        const [{ userId: counterparty, ...aviso }] = agruparAvisosDePago(
+            restantes.map(() => ({
+                userId: sibling.counterparty_user_id,
+                purchaseId: gasto.id,
+                copyId: sibling.sibling_id,
+            })),
         );
+        await triggerCompartidos(counterparty, PusherEvent.PAGO_PENDIENTE, { ...aviso, actorName });
     }
 
     #ultimoPago(movements) {

@@ -69,11 +69,17 @@ describe("CompartidosService.aprobar: vínculo con el emisor", () => {
         expect(entidadesFinancierasRepository.vincularUsuario).not.toHaveBeenCalled();
     });
 
-    it("no vincula si otra entidad ya está vinculada al emisor", async () => {
+    it.each([
+        ["otra entidad", 7, null],
+        ["una entidad nueva", null, "Otra"],
+        ["ninguna entidad", null, null],
+    ])("usa la entidad ya vinculada al emisor aunque el cliente mande %s", async (_, entityId, newName) => {
         entidadesFinancierasRepository.findByLinkedUser.mockResolvedValue([{ id: 8, name: "Juan" }]);
 
-        await service.aprobar(GASTO.id, RECEPTOR, 7, null);
+        await service.aprobar(GASTO.id, RECEPTOR, entityId, newName);
 
+        expect(gastosRepository.aprobarGasto).toHaveBeenCalledWith(GASTO.id, 8);
+        expect(entidadesFinancierasRepository.create).not.toHaveBeenCalled();
         expect(entidadesFinancierasRepository.vincularUsuario).not.toHaveBeenCalled();
     });
 

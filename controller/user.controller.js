@@ -1,6 +1,7 @@
 import { Currency, normalizeCurrency } from "../utils/enums.js";
 import { handleError, badRequest } from "../utils/errors.js";
 import { PUSH_LANGUAGES } from "../utils/push-messages.js";
+import { closeWebSession, deliverSession } from "../utils/web-session.js";
 
 const MIN_PASSWORD_LENGTH = 6;
 const PUSHER_SOCKET_ID = /^\d+\.\d+$/;
@@ -110,7 +111,7 @@ export class UserController {
 
             const status = await this.userService.updatePassword(req.session.userId, currentPassword, newPassword);
 
-            return res.json({ message: "Contraseña actualizada", data: status });
+            return res.json({ message: "Contraseña actualizada", data: deliverSession(req, res, status) });
         } catch (err) {
             return handleError(res, err);
         }
@@ -119,6 +120,7 @@ export class UserController {
     revokeSessions = async (req, res) => {
         try {
             const result = await this.userService.revokeSessions(req.session.userId);
+            closeWebSession(req, res);
             return res.json({ message: "Sesiones cerradas", data: result });
         } catch (err) {
             return handleError(res, err);
@@ -129,6 +131,7 @@ export class UserController {
         try {
             const { password, id_token: idToken } = req.body ?? {};
             const result = await this.userService.deleteAccount(req.session.userId, { password, idToken });
+            closeWebSession(req, res);
             return res.json({ message: "Cuenta eliminada", data: result });
         } catch (err) {
             return handleError(res, err);

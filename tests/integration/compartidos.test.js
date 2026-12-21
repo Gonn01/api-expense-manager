@@ -113,6 +113,7 @@ describe("aprobación", () => {
             for (let ronda = 0; ronda < RONDAS; ronda += 1) {
                 const { expense, copy } = await pendingCopy(`Doble ${ronda}`);
                 const entityName = `Nueva ${ronda}`;
+                await executeQuery("UPDATE financial_entities SET linked_user_id = NULL WHERE user_id = $1", [beto.id]);
                 sentEvents.length = 0;
 
                 const responses = await Promise.all([

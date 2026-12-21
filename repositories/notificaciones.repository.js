@@ -1,4 +1,5 @@
 import { executeQuery } from "../db.js";
+import { PusherEvent } from "../utils/enums.js";
 
 export class NotificacionesRepository {
     async create(userId, event, data) {
@@ -39,6 +40,41 @@ export class NotificacionesRepository {
              ORDER BY id DESC
              LIMIT $3`,
             [userId, beforeId, limit],
+        );
+    }
+
+    async listarBajasPorResponder(userId) {
+        return await executeQuery(
+            `SELECT n.id, n.event, n.created_at,
+                    n.data->>'actorName' AS actor_name,
+                    COALESCE((n.data->>'confirmedPayments')::int, 0) AS confirmed_payments,
+                    p.id AS gasto_id, p.name AS gasto_name, p.type,
+                    fe.id AS entity_id, fe.name AS entity_name
+             FROM notifications n
+             LEFT JOIN purchases p
+                    ON n.event = $2
+                   AND p.id = (n.data->>'ownGastoId')::bigint
+                   AND p.deleted = false
+             JOIN financial_entities fe
+                    ON fe.id = CASE WHEN n.event = $3 THEN (n.data->>'entityId')::bigint
+                                    ELSE p.financial_entity_id END
+                   AND fe.user_id = n.user_id
+                   AND fe.deleted = false
+             WHERE n.user_id = $1
+               AND n.event IN ($2, $3)
+               AND n.data->>'offerDelete' = 'true'
+               AND n.data->>'deleteAnswer' IS NULL
+               AND NOT (
+                   n.event = $3
+                   AND EXISTS (
+                       SELECT 1 FROM financial_entities nueva
+                       WHERE nueva.user_id = (n.data->>'actorId')::bigint
+                         AND nueva.linked_user_id = n.user_id
+                         AND nueva.deleted = false
+                   )
+               )
+             ORDER BY n.id DESC`,
+            [userId, PusherEvent.COMPARTIDO_DESVINCULADO, PusherEvent.ENTIDAD_ELIMINADA],
         );
     }
 

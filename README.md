@@ -35,6 +35,7 @@ Crear un archivo `.env` en la raíz (está en `.gitignore`, no se versiona). Se 
 ```env
 DATABASE_URL=postgres://usuario:contraseña@localhost:5432/plataforma_deudas
 JWT_SECRET=un-secreto-largo-y-aleatorio
+WEB_PROXY_SECRET=
 PORT=3000
 
 PUSHER_APP_ID=
@@ -56,6 +57,7 @@ FIREBASE_PRIVATE_KEY=
 | `DATABASE_URL` | Sí | Cadena de conexión a PostgreSQL. |
 | `DATABASE_SSL` | No | Con `disable` conecta sin TLS. Lo usa solo el entorno local temporal; en cualquier otro caso se exige TLS. |
 | `JWT_SECRET` | Sí | Secreto con el que se firman y verifican los JWT de sesión. |
+| `WEB_PROXY_SECRET` | En producción | Secreto compartido con el proyecto de Vercel de la web (el mismo valor en los dos). Con él, la API toma como IP del cliente la que declara el middleware de la web en `X-Web-Client-Ip`; sin él la ignora y los límites por IP pueden contar a todos los usuarios de la web juntos. |
 | `PORT` | No | Puerto HTTP. Por defecto `3000`. |
 | `PUSHER_APP_ID`, `PUSHER_KEY`, `PUSHER_SECRET`, `PUSHER_CLUSTER` | No | Credenciales de Pusher Channels para publicar los eventos de gastos compartidos. |
 | `BEAMS_INSTANCE_ID`, `BEAMS_SECRET_KEY` | No | Credenciales de Pusher Beams para emitir tokens y enviar notificaciones push a Android. |
@@ -122,7 +124,7 @@ repositories/<recurso>.repository.js SQL plano con executeQuery (db.js)
 ```
 
 - **Rutas** montadas en `/api`: `/auth` y `/health` son públicas; el middleware `verifyToken` protege `/user`, `/entidades-financieras`, `/dashboard`, `/gastos`, `/categorias`, `/notificaciones` (con `/notificaciones/pendientes`) y `/settlement`.
-- **Autenticación**: JWT en `Authorization: Bearer <token>`. 401 si falta, es inválido o venció (los clientes cierran la sesión); 403 si el usuario no tiene permiso sobre el recurso.
+- **Autenticación**: JWT en `Authorization: Bearer <token>` (app) o en una cookie `HttpOnly` acompañada de `X-Session-Id` (web). 401 si falta, es inválido o venció (los clientes cierran la sesión); 403 si el usuario no tiene permiso sobre el recurso.
 - **Errores**: catálogo único en `utils/errors.js` (código → status HTTP + mensaje en español). Un middleware final los convierte en respuestas JSON.
 - **Transacciones**: `withTransaction` sobre `AsyncLocalStorage`; las operaciones con más de una escritura corren en una transacción y las notificaciones de Pusher se envían recién después del commit.
 - **Seguridad de datos**: cada operación sobre un recurso verifica que pertenezca al usuario de la sesión, y el hash de la contraseña nunca sale de la API.
