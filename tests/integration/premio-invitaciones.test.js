@@ -64,8 +64,8 @@ async function premioCercaDe(intervalo, user = ana) {
 
 async function extendidoDesde(base, intervalo, user = ana) {
     const [row] = await executeQuery(
-        `SELECT plan_bonus_until::text AS real, ($2::timestamptz + $3::interval)::text AS esperado,
-                (plan_bonus_until - $2::timestamptz)::text AS diferencia,
+        `SELECT plan_bonus_until::text AS real, ($2::text::timestamptz + $3::interval)::text AS esperado,
+                (plan_bonus_until - $2::text::timestamptz)::text AS diferencia,
                 referral_months_granted, plan_bonus_months_banked, plan, current_setting('TimeZone') AS tz
          FROM users WHERE id = $1`,
         [user.id, base, intervalo],
@@ -174,8 +174,8 @@ describe("premio para un usuario Gratis", () => {
         for (const nombre of ["Caro", "Dani", "Eli"]) await registrarYEntrar(nombre);
 
         const fila = await extendidoDesde(vigente, "1 month");
-        expect(fila, JSON.stringify({ vigente, ...fila })).toMatchObject({ referral_months_granted: 1 });
-        expect(fila.real, JSON.stringify({ vigente, ...fila })).toBe(fila.esperado);
+        expect(fila.referral_months_granted).toBe(1);
+        expect(fila.real).toBe(fila.esperado);
     });
 
     it("un premio vencido no cuenta: el mes nuevo corre desde ahora", async () => {
@@ -252,8 +252,8 @@ describe("premio para un usuario Pago", () => {
         const [cambio] = await new PlanesRepository().setPlanByEmail(ana.email, "GRATIS");
 
         const fila = await extendidoDesde(vigente, "1 month");
-        expect(cambio.activated_months, JSON.stringify({ vigente, cambio, ...fila })).toBe(1);
-        expect(fila.real, JSON.stringify({ vigente, cambio, ...fila })).toBe(fila.esperado);
+        expect(cambio.activated_months).toBe(1);
+        expect(fila.real).toBe(fila.esperado);
     });
 
     it("sin meses guardados, plan:set no cambia el premio", async () => {
