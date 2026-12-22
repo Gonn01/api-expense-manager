@@ -22,6 +22,7 @@ vi.mock("../config/env.js", () => ({
     PUSHER_SECRET: undefined,
     PUSHER_CLUSTER: undefined,
     WEB_APP_URL: "https://web.test",
+    WEB_PROXY_SECRET: undefined,
 }));
 vi.mock("../db.js", () => ({
     executeQuery,
@@ -237,6 +238,18 @@ describe("rutas públicas", () => {
 
         expect(response.status).toBe(404);
         expect((await response.json()).code).toBe(ErrorCode.INVITATION_NOT_FOUND);
+    });
+
+    it("ver una invitación por su token respeta el límite por IP", async () => {
+        executeQuery.mockImplementation(async (query) =>
+            query.includes("auth_rate_limits") ? [{ attempts: 31, retry_after_seconds: 60 }] : [],
+        );
+
+        const response = await request("get", "/invitaciones/token-de-prueba");
+
+        expect(response.status).toBe(429);
+        expect((await response.json()).code).toBe(ErrorCode.TOO_MANY_ATTEMPTS);
+        expect(executeQuery.mock.calls.some(([query]) => query.includes("entity_invitations"))).toBe(false);
     });
 
     it("cerrar sesión no exige token", async () => {
