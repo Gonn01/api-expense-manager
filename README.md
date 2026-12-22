@@ -59,7 +59,7 @@ FIREBASE_PRIVATE_KEY=
 | `DATABASE_SSL` | No | Con `disable` conecta sin TLS. Lo usa solo el entorno local temporal; en cualquier otro caso se exige TLS. |
 | `JWT_SECRET` | Sí | Secreto con el que se firman y verifican los JWT de sesión. |
 | `WEB_PROXY_SECRET` | En producción | Secreto compartido con el proyecto de Vercel de la web (el mismo valor en los dos). Con él, la API toma como IP del cliente la que declara el middleware de la web en `X-Web-Client-Ip`; sin él la ignora y los límites por IP pueden contar a todos los usuarios de la web juntos. |
-| `WEB_APP_URL` | En producción | Dirección pública de la web, sin `/` al final. Con ella se arma el link de las invitaciones a personas sin cuenta (`<WEB_APP_URL>/invitacion/<token>`). Por defecto `http://localhost:5173` (el servidor de Vite); en producción va la URL de Vercel de la web, y en cada entorno la suya. |
+| `WEB_APP_URL` | En producción | Dirección pública de la web, sin `/` al final. Con ella se arma el link de las invitaciones a personas sin cuenta (`<WEB_APP_URL>/invitacion/<token>`). En desarrollo y en los tests, si falta, se usa `http://localhost:5173` (el servidor de Vite). Con `NODE_ENV=production` es obligatoria: si no está definida, la API no arranca y `config/env.js` tira un error que la nombra, en vez de armar links a `localhost` sin avisar. En producción va la URL de Vercel de la web, y en cada entorno la suya. |
 | `PORT` | No | Puerto HTTP. Por defecto `3000`. |
 | `PUSHER_APP_ID`, `PUSHER_KEY`, `PUSHER_SECRET`, `PUSHER_CLUSTER` | No | Credenciales de Pusher Channels para publicar los eventos de gastos compartidos. |
 | `BEAMS_INSTANCE_ID`, `BEAMS_SECRET_KEY` | No | Credenciales de Pusher Beams para emitir tokens y enviar notificaciones push a Android. |
