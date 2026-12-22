@@ -64,10 +64,13 @@ async function premioCercaDe(intervalo, user = ana) {
 
 async function extendidoDesde(base, intervalo, user = ana) {
     const [row] = await executeQuery(
-        "SELECT plan_bonus_until = $2::timestamptz + $3::interval AS ok FROM users WHERE id = $1",
+        `SELECT plan_bonus_until::text AS real, ($2::timestamptz + $3::interval)::text AS esperado,
+                (plan_bonus_until - $2::timestamptz)::text AS diferencia,
+                referral_months_granted, plan_bonus_months_banked, plan, current_setting('TimeZone') AS tz
+         FROM users WHERE id = $1`,
         [user.id, base, intervalo],
     );
-    return row.ok;
+    return row;
 }
 
 async function premioEn(intervalo, user = ana) {
@@ -170,7 +173,9 @@ describe("premio para un usuario Gratis", () => {
         const vigente = await premioEn("10 days");
         for (const nombre of ["Caro", "Dani", "Eli"]) await registrarYEntrar(nombre);
 
-        expect(await extendidoDesde(vigente, "1 month")).toBe(true);
+        const fila = await extendidoDesde(vigente, "1 month");
+        expect(fila, JSON.stringify({ vigente, ...fila })).toMatchObject({ referral_months_granted: 1 });
+        expect(fila.real, JSON.stringify({ vigente, ...fila })).toBe(fila.esperado);
     });
 
     it("un premio vencido no cuenta: el mes nuevo corre desde ahora", async () => {
@@ -244,9 +249,11 @@ describe("premio para un usuario Pago", () => {
         await executeQuery("UPDATE users SET plan_bonus_months_banked = 1 WHERE id = $1", [ana.id]);
         const vigente = await premioEn("10 days");
 
-        await new PlanesRepository().setPlanByEmail(ana.email, "GRATIS");
+        const [cambio] = await new PlanesRepository().setPlanByEmail(ana.email, "GRATIS");
 
-        expect(await extendidoDesde(vigente, "1 month")).toBe(true);
+        const fila = await extendidoDesde(vigente, "1 month");
+        expect(cambio.activated_months, JSON.stringify({ vigente, cambio, ...fila })).toBe(1);
+        expect(fila.real, JSON.stringify({ vigente, cambio, ...fila })).toBe(fila.esperado);
     });
 
     it("sin meses guardados, plan:set no cambia el premio", async () => {
