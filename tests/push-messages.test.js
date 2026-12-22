@@ -88,6 +88,12 @@ describe("buildPushMessage", () => {
         );
     });
 
+    it("avisa el premio por invitaciones sin nombrar a nadie", () => {
+        expect(buildPushMessage(PusherEvent.PLAN_PREMIO_GANADO, { months: 1 }, "es").body).toBe(
+            "¡Ganaste un mes de plan pago gratis por invitar a 3 personas!",
+        );
+    });
+
     it("devuelve null para un evento desconocido", () => {
         expect(buildPushMessage("otro.evento", {}, "es")).toBeNull();
     });

@@ -90,7 +90,7 @@ const CATALOG = Object.freeze({
     PLAN_ENTITY_LIMIT: { status: HttpStatus.FORBIDDEN, message: "El plan Gratis permite hasta 10 entidades. Pasate al plan Pago para crear más." },
     PLAN_EXPENSE_LIMIT: { status: HttpStatus.FORBIDDEN, message: "El plan Gratis permite hasta 50 gastos activos. Finalizá o eliminá alguno, o pasate al plan Pago." },
     PLAN_CATEGORY_LIMIT: { status: HttpStatus.FORBIDDEN, message: "El plan Gratis permite hasta 5 categorías propias. Pasate al plan Pago para crear más." },
-    PLAN_LINK_LIMIT: { status: HttpStatus.FORBIDDEN, message: "El plan Gratis permite compartir con hasta 2 personas. Pasate al plan Pago para vincular más." },
+    PLAN_LINK_LIMIT: { status: HttpStatus.FORBIDDEN, message: "El plan Gratis permite compartir con hasta 6 personas. Pasate al plan Pago para vincular más." },
     PLAN_NOTIFICATIONS_NOT_INCLUDED: { status: HttpStatus.FORBIDDEN, message: "Las notificaciones son parte del plan Pago." },
     PLAN_HISTORY_LIMIT: { status: HttpStatus.FORBIDDEN, message: "El plan Gratis muestra los cierres de los últimos 3 meses. Pasate al plan Pago para ver todo el historial." },
 

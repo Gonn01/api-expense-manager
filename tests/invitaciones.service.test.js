@@ -48,7 +48,7 @@ describe("InvitacionesService", () => {
         authRepository = { findUserByEmail: vi.fn(async () => []) };
         vinculosEntidadService = { aplicar: vi.fn(async (entidad) => ({ ...entidad, linked_user_id: 9 })) };
         rateLimitService = { consume: vi.fn(async () => {}) };
-        planesService = { assertPuedeVincular: vi.fn(async () => {}) };
+        planesService = { assertPuedeVincular: vi.fn(async () => {}), premiarInvitaciones: vi.fn(async () => null) };
         service = new InvitacionesService({
             invitacionesRepository,
             entidadesFinancierasRepository,
@@ -323,6 +323,34 @@ describe("InvitacionesService", () => {
                 entityId: ENTIDAD,
             });
             expect(triggerCompartidos).toHaveBeenCalledWith(2, PusherEvent.INVITACION_ACEPTADA, expect.any(Object));
+        });
+
+        it("al aceptar revisa el premio de quien invitó dentro de la transacción y avisa si lo ganó", async () => {
+            invitacionesRepository.listPendingForEmail.mockResolvedValue([{ id: 50, entity_id: ENTIDAD, inviter_id: ANA }]);
+            planesService.premiarInvitaciones.mockResolvedValue({ months: 1, banked: false });
+
+            await expect(service.activarPendientes(nuevo)).resolves.toEqual([50]);
+
+            expect(planesService.premiarInvitaciones).toHaveBeenCalledWith(ANA);
+            expect(entidadesFinancierasRepository.lockLinksOf.mock.invocationCallOrder[0]).toBeLessThan(
+                planesService.premiarInvitaciones.mock.invocationCallOrder[0],
+            );
+            expect(invitacionesRepository.markAccepted.mock.invocationCallOrder[0]).toBeLessThan(
+                planesService.premiarInvitaciones.mock.invocationCallOrder[0],
+            );
+            expect(triggerCompartidos).toHaveBeenCalledWith(ANA, PusherEvent.PLAN_PREMIO_GANADO, { months: 1 });
+        });
+
+        it("sin premio no avisa plan.premio_ganado, y una invitación cancelada no revisa el premio", async () => {
+            invitacionesRepository.listPendingForEmail.mockResolvedValue([{ id: 50, entity_id: ENTIDAD, inviter_id: ANA }]);
+
+            await service.activarPendientes(nuevo);
+            expect(triggerCompartidos).not.toHaveBeenCalledWith(ANA, PusherEvent.PLAN_PREMIO_GANADO, expect.anything());
+
+            planesService.premiarInvitaciones.mockClear();
+            entidadesFinancierasRepository.getById.mockResolvedValue([{ id: ENTIDAD, linked_user_id: 3 }]);
+            await service.activarPendientes(nuevo);
+            expect(planesService.premiarInvitaciones).not.toHaveBeenCalled();
         });
 
         it("cancela la invitación si la entidad ya está vinculada", async () => {

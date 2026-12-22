@@ -199,11 +199,13 @@ export class InvitacionesService {
 
             await this.vinculos.aplicar(entidad, inviterId, user);
             await this.invitacionesRepository.markAccepted(invitacion.id, user.id);
+            const premio = await this.planesService?.premiarInvitaciones(inviterId);
             await triggerCompartidos(inviterId, PusherEvent.INVITACION_ACEPTADA, {
                 actorId: user.id,
                 actorName: user.name ?? null,
                 entityId: entidad.id,
             });
+            if (premio) await triggerCompartidos(inviterId, PusherEvent.PLAN_PREMIO_GANADO, { months: premio.months });
             return true;
         });
     }

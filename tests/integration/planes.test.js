@@ -87,17 +87,25 @@ describe("plan Gratis", () => {
     });
 
     it("no deja vincular más personas que el límite, pero sí cambiar la persona de una entidad ya vinculada", async () => {
+        const limite = LIMITES_GRATIS.linked_people;
         const personas = [];
-        for (const nombre of ["Beto", "Carla", "Dani", "Eva"]) personas.push(await createUser(nombre));
-        const [e1, e2, e3] = await crearEntidades(ana, 3);
-        await ana.put(`/entidades-financieras/${e1}/vincular-usuario`, { email: personas[0].email });
-        await ana.put(`/entidades-financieras/${e2}/vincular-usuario`, { email: personas[1].email });
+        for (let i = 0; i < limite + 2; i += 1) personas.push(await createUser(`Persona${i}`));
+        const entidades = await crearEntidades(ana, limite + 1);
+        for (let i = 0; i < limite; i += 1) {
+            const vinculo = await ana.put(`/entidades-financieras/${entidades[i]}/vincular-usuario`, { email: personas[i].email });
+            expect(vinculo.status).toBe(200);
+        }
 
-        const tercera = await ana.put(`/entidades-financieras/${e3}/vincular-usuario`, { email: personas[2].email });
-        const creadaVinculada = await ana.post("/entidades-financieras", { name: "Nueva", email: personas[2].email });
-        const cambio = await ana.put(`/entidades-financieras/${e1}/vincular-usuario`, { email: personas[3].email });
+        const unaMas = await ana.put(`/entidades-financieras/${entidades[limite]}/vincular-usuario`, {
+            email: personas[limite].email,
+        });
+        const creadaVinculada = await ana.post("/entidades-financieras", { name: "Nueva", email: personas[limite].email });
+        const cambio = await ana.put(`/entidades-financieras/${entidades[0]}/vincular-usuario`, {
+            email: personas[limite + 1].email,
+        });
 
-        expect(tercera.code).toBe(ErrorCode.PLAN_LINK_LIMIT);
+        expect(LIMITES_GRATIS.linked_people).toBe(6);
+        expect(unaMas.code).toBe(ErrorCode.PLAN_LINK_LIMIT);
         expect(creadaVinculada.code).toBe(ErrorCode.PLAN_LINK_LIMIT);
         expect(cambio.status).toBe(200);
     });
