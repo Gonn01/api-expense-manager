@@ -72,7 +72,7 @@ async function extendidoDesde(base, intervalo, user = ana) {
 
 async function premioEn(intervalo, user = ana) {
     const [row] = await executeQuery(
-        "UPDATE users SET plan_bonus_until = now() + $2::interval WHERE id = $1 RETURNING plan_bonus_until",
+        "UPDATE users SET plan_bonus_until = now() + $2::interval WHERE id = $1 RETURNING plan_bonus_until::text AS plan_bonus_until",
         [user.id, intervalo],
     );
     return row.plan_bonus_until;

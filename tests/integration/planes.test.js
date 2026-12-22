@@ -11,7 +11,7 @@ import {
     stopApi,
 } from "./support/harness.js";
 import { ErrorCode } from "../../utils/errors.js";
-import { LIMITES_GRATIS } from "../../utils/planes.js";
+import { INVITADOS_POR_MES, LIMITES_GRATIS } from "../../utils/planes.js";
 
 let ana;
 
@@ -39,8 +39,17 @@ describe("plan Gratis", () => {
         expect(response.status).toBe(200);
         expect(response.data).toEqual({
             plan: "GRATIS",
+            bonus: false,
             limits: LIMITES_GRATIS,
             usage: { entities: 1, active_expenses: 1, categories: 0, linked_people: 0 },
+            referrals: {
+                effective: 0,
+                per_reward: INVITADOS_POR_MES,
+                next_reward_at: INVITADOS_POR_MES,
+                remaining: INVITADOS_POR_MES,
+                bonus_until: null,
+                banked_months: 0,
+            },
         });
     });
 
