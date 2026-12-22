@@ -1,8 +1,8 @@
-import { customError, ErrorCode } from "../utils/errors.js";
+﻿import { customError, ErrorCode } from "../utils/errors.js";
 import { MovementType } from "../utils/enums.js";
-import { withTransaction, bestEffort } from "../db.js";
+import { withTransaction } from "../db.js";
+import { registrarHistorialEntidades } from "../utils/historial-entidad.js";
 import { pageSize, takePage } from "../utils/pagination.js";
-import { logRed } from "../utils/logs-custom.js";
 import { parsePartialPayment, roundMoney } from "../utils/pago-parcial-input.js";
 import { laterDate } from "../utils/planes.js";
 
@@ -106,20 +106,14 @@ export class SettlementService {
         await this.movementsRepository.createGastoLogs(
             gastos.map((g) => ({ gastoId: g.id, movementType: MovementType.UNPOSTPONED })),
         );
-        for (const g of gastos) {
-            if (!g.financial_entity_id) continue;
-            try {
-                await bestEffort(() =>
-                    this.movementsRepository.createEntidadLog(
-                        g.financial_entity_id,
-                        MovementType.UNPOSTPONED,
-                        `Postergación quitada al finalizar la sesión de pago: "${g.name}"`,
-                    ),
-                );
-            } catch (err) {
-                logRed(`[historial entidad ${g.financial_entity_id}] no se pudo registrar UNPOSTPONED: ${err.message}`);
-            }
-        }
+        registrarHistorialEntidades(
+            this.movementsRepository,
+            gastos.map((g) => ({
+                entidadId: g.financial_entity_id,
+                movementType: MovementType.UNPOSTPONED,
+                detail: `Postergación quitada al finalizar la sesión de pago: "${g.name}"`,
+            })),
+        );
     }
 
     async #withPaymentStatus(snapshot) {
@@ -221,8 +215,10 @@ export class SettlementService {
     async setPartial(userId, body) {
         const { entityId, currency, amount, name } = parsePartialPayment(body);
         return this.tx(async () => {
-            const session = await this.#requireOpenSession(userId, { forUpdate: true });
-            const entity = await this.settlementRepository.getOwnedEntity(entityId, userId);
+            const [session, entity] = await Promise.all([
+                this.#requireOpenSession(userId, { forUpdate: true }),
+                this.settlementRepository.getOwnedEntity(entityId, userId),
+            ]);
             if (!entity) throw customError(ErrorCode.ENTITY_NOT_FOUND);
 
             if (amount == null) {

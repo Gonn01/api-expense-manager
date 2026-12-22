@@ -15,7 +15,7 @@ const connection = {
 };
 vi.mock("postgres", () => ({ default: () => connection }));
 
-const { executeQuery, withTransaction, afterCommit, bestEffort } = await import("../db.js");
+const { executeQuery, withTransaction, afterCommit, afterCommitInOrder } = await import("../db.js");
 
 describe("db: transacciones", () => {
     beforeEach(() => {
@@ -126,20 +126,43 @@ describe("db: transacciones", () => {
         }
     });
 
-    it("bestEffort corre en un savepoint dentro de una transacción", async () => {
+    it("afterCommitInOrder corre después del commit, uno detrás de otro y en el orden en que se pidieron", async () => {
+        const orden = [];
+        const efecto = (nombre, demora) => async () => {
+            orden.push(`inicio ${nombre}`);
+            await new Promise((resolve) => setTimeout(resolve, demora));
+            orden.push(`fin ${nombre}`);
+        };
+
         await withTransaction(async () => {
-            await bestEffort(() => executeQuery("INSERT log"));
-            await executeQuery("INSERT principal");
+            afterCommitInOrder(efecto("a", 10));
+            afterCommitInOrder(efecto("b", 1));
+            expect(orden).toEqual([]);
         });
 
-        expect(calls).toEqual([
-            ["tx>savepoint", "INSERT log"],
-            ["tx", "INSERT principal"],
-        ]);
+        expect(orden).toEqual(["inicio a", "fin a", "inicio b", "fin b"]);
     });
 
-    it("bestEffort fuera de una transacción corre directo", async () => {
-        await bestEffort(() => executeQuery("INSERT log"));
-        expect(calls).toEqual([["pool", "INSERT log"]]);
+    it("afterCommitInOrder no corre si hubo rollback, y un efecto que falla no frena a los siguientes", async () => {
+        const efecto = vi.fn();
+        await expect(
+            withTransaction(async () => {
+                afterCommitInOrder(efecto);
+                throw new Error("rollback");
+            }),
+        ).rejects.toThrow("rollback");
+        expect(efecto).not.toHaveBeenCalled();
+
+        await withTransaction(async () => {
+            afterCommitInOrder(() => { throw new Error("falla"); });
+            afterCommitInOrder(efecto);
+        });
+        expect(efecto).toHaveBeenCalledTimes(1);
+    });
+
+    it("afterCommitInOrder fuera de una transacción corre en el momento", async () => {
+        const efecto = vi.fn();
+        await afterCommitInOrder(efecto);
+        expect(efecto).toHaveBeenCalledTimes(1);
     });
 });

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ErrorCode } from "../utils/errors.js";
 
-vi.mock("../db.js", () => ({ withTransaction: (fn) => fn(), bestEffort: (fn) => fn() }));
+vi.mock("../db.js", () => ({ withTransaction: (fn) => fn(), afterCommitInOrder: (fn) => fn() }));
 vi.mock("../utils/logs-custom.js", () => ({ logRed: vi.fn() }));
 vi.mock("../utils/pusher.js", () => ({ triggerCompartidos: vi.fn() }));
 

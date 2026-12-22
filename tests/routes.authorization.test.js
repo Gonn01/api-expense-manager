@@ -25,7 +25,7 @@ vi.mock("../config/env.js", () => ({
 vi.mock("../db.js", () => ({
     executeQuery,
     withTransaction: (fn) => fn(),
-    bestEffort: (fn) => fn(),
+    afterCommitInOrder: (fn) => fn(),
     afterCommit: (fn) => fn(),
 }));
 vi.mock("../utils/pusher.js", () => ({

@@ -170,7 +170,7 @@ describe("SettlementService: marcar gastos en la sesión", () => {
         });
 
         it("registra en el historial del gasto y de la entidad cada postergación que libera", async () => {
-            const movementsRepository = { createGastoLogs: vi.fn(), createEntidadLog: vi.fn() };
+            const movementsRepository = { createGastoLogs: vi.fn(), createEntidadLogs: vi.fn() };
             service = new SettlementService({
                 settlementRepository,
                 gastosService,
@@ -189,13 +189,17 @@ describe("SettlementService: marcar gastos en la sesión", () => {
             expect(movementsRepository.createGastoLogs).toHaveBeenCalledWith([
                 { gastoId: 20, movementType: "UNPOSTPONED" },
             ]);
-            expect(movementsRepository.createEntidadLog).toHaveBeenCalledWith(
-                3, "UNPOSTPONED", 'Postergación quitada al finalizar la sesión de pago: "Gimnasio"',
-            );
+            expect(movementsRepository.createEntidadLogs).toHaveBeenCalledWith([
+                {
+                    entidadId: 3,
+                    movementType: "UNPOSTPONED",
+                    detail: 'Postergación quitada al finalizar la sesión de pago: "Gimnasio"',
+                },
+            ]);
         });
 
         it("si no había postergados no registra nada", async () => {
-            const movementsRepository = { createGastoLogs: vi.fn(), createEntidadLog: vi.fn() };
+            const movementsRepository = { createGastoLogs: vi.fn(), createEntidadLogs: vi.fn() };
             service = new SettlementService({
                 settlementRepository,
                 gastosService,
@@ -210,7 +214,7 @@ describe("SettlementService: marcar gastos en la sesión", () => {
             await service.finishSession(USER);
 
             expect(movementsRepository.createGastoLogs).not.toHaveBeenCalled();
-            expect(movementsRepository.createEntidadLog).not.toHaveBeenCalled();
+            expect(movementsRepository.createEntidadLogs).not.toHaveBeenCalled();
         });
     });
 });

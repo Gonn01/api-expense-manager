@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ErrorCode } from "../utils/errors.js";
 
-vi.mock("../db.js", () => ({ withTransaction: (fn) => fn(), bestEffort: (fn) => fn() }));
+vi.mock("../db.js", () => ({ withTransaction: (fn) => fn(), afterCommitInOrder: (fn) => fn() }));
 vi.mock("../utils/pusher.js", () => ({ triggerCompartidos: vi.fn() }));
 
 const { EntidadesFinancierasService } = await import("../services/entidades-financieras.service.js");

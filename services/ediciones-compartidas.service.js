@@ -5,9 +5,9 @@ import {
 } from "../utils/enums.js";
 import { customError, ErrorCode } from "../utils/errors.js";
 import { computeEditLocks } from "../utils/gasto-edit-locks.js";
-import { logRed } from "../utils/logs-custom.js";
 import { triggerCompartidos } from "../utils/pusher.js";
-import { bestEffort, withTransaction } from "../db.js";
+import { withTransaction } from "../db.js";
+import { registrarHistorialEntidad } from "../utils/historial-entidad.js";
 import {
     cambiosParaContraparte,
     describirCambios,
@@ -97,19 +97,14 @@ export class EdicionesCompartidasService {
         ]);
     }
 
-    async #logRenombre(gasto, nuevoNombre) {
-        if (!nuevoNombre || !gasto.financial_entity_id || gasto.name === nuevoNombre) return;
-        try {
-            await bestEffort(() =>
-                this.movementsRepository.createEntidadLog(
-                    gasto.financial_entity_id,
-                    MovementType.EDITED,
-                    `Gasto renombrado: "${gasto.name}" → "${nuevoNombre}"`,
-                ),
-            );
-        } catch (err) {
-            logRed(`[historial entidad ${gasto.financial_entity_id}] no se pudo registrar el renombre: ${err.message}`);
-        }
+    #logRenombre(gasto, nuevoNombre) {
+        if (!nuevoNombre || gasto.name === nuevoNombre) return;
+        registrarHistorialEntidad(
+            this.movementsRepository,
+            gasto.financial_entity_id,
+            MovementType.EDITED,
+            `Gasto renombrado: "${gasto.name}" → "${nuevoNombre}"`,
+        );
     }
 
     async #pendiente(id) {
@@ -246,8 +241,10 @@ export class EdicionesCompartidasService {
             this.#nombreDe(userId),
             this.#logAmbos(request, request.changes, MovementType.EDIT_APPROVED, userId, gasto, copia),
         ]);
-        await this.pausaGastosService.aplicar(gasto, { paused, userId });
-        await this.pausaGastosService.aplicar(copia, { paused, userId });
+        await Promise.all([
+            this.pausaGastosService.aplicar(gasto, { paused, userId }),
+            this.pausaGastosService.aplicar(copia, { paused, userId }),
+        ]);
 
         const aviso = { actorId: userId, actorName, gastoName: gasto.name, paused };
         await Promise.all([

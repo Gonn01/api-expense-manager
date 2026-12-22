@@ -2,7 +2,8 @@ import { MovementType, PusherEvent, EntityExpenseState } from "../utils/enums.js
 import { customError, ErrorCode } from "../utils/errors.js";
 import { logRed } from "../utils/logs-custom.js";
 import { triggerCompartidos } from "../utils/pusher.js";
-import { withTransaction, bestEffort } from "../db.js";
+import { withTransaction } from "../db.js";
+import { registrarHistorialEntidad } from "../utils/historial-entidad.js";
 import { pageSize, takePage } from "../utils/pagination.js";
 import { detalleDesvinculacion } from "../utils/entidad-desvinculacion.js";
 
@@ -46,27 +47,20 @@ export class EntidadesFinancierasService {
     this.tx = runInTransaction;
   }
 
-  async #log(entidadId, type, detail = null) {
-    if (!entidadId) return;
-    try {
-      await bestEffort(() => this.movementsRepository.createEntidadLog(entidadId, type, detail));
-    } catch (err) {
-      logRed(`[historial entidad ${entidadId}] no se pudo registrar ${type}: ${err.message}`);
-    }
+  #log(entidadId, type, detail = null) {
+    return registrarHistorialEntidad(this.movementsRepository, entidadId, type, detail);
   }
 
   async #avisarVinculo(event, destinatarioId, actorId) {
     try {
-      await bestEffort(async () => {
-        const [[actor], [entidadPropia]] = await Promise.all([
-          this.gastosRepository.getUserName(actorId),
-          this.entidadesFinancierasRepository.findByLinkedUser(destinatarioId, actorId),
-        ]);
-        await triggerCompartidos(destinatarioId, event, {
-          actorId,
-          actorName: actor?.name ?? null,
-          entityId: entidadPropia?.id ?? null,
-        });
+      const [[actor], [entidadPropia]] = await Promise.all([
+        this.gastosRepository.getUserName(actorId),
+        this.entidadesFinancierasRepository.findByLinkedUser(destinatarioId, actorId),
+      ]);
+      await triggerCompartidos(destinatarioId, event, {
+        actorId,
+        actorName: actor?.name ?? null,
+        entityId: entidadPropia?.id ?? null,
       });
     } catch (err) {
       logRed(`[notificaciones] no se pudo avisar ${event}: ${err.message}`);
@@ -80,19 +74,17 @@ export class EntidadesFinancierasService {
       .filter((c) => String(c.counterpartyUserId) === String(vinculado))
       .reduce((total, c) => total + (c.confirmedPayments ?? 0), 0);
     try {
-      await bestEffort(async () => {
-        const [[actor], [entidadPropia]] = await Promise.all([
-          this.gastosRepository.getUserName(actorId),
-          this.entidadesFinancierasRepository.findByLinkedUser(vinculado, actorId),
-        ]);
-        await triggerCompartidos(vinculado, PusherEvent.ENTIDAD_ELIMINADA, {
-          actorId,
-          actorName: actor?.name ?? null,
-          entityId: entidadPropia?.id ?? null,
-          entityName: entidadPropia?.name ?? null,
-          confirmedPayments,
-          ...(entidadPropia ? { offerDelete: true } : {}),
-        });
+      const [[actor], [entidadPropia]] = await Promise.all([
+        this.gastosRepository.getUserName(actorId),
+        this.entidadesFinancierasRepository.findByLinkedUser(vinculado, actorId),
+      ]);
+      await triggerCompartidos(vinculado, PusherEvent.ENTIDAD_ELIMINADA, {
+        actorId,
+        actorName: actor?.name ?? null,
+        entityId: entidadPropia?.id ?? null,
+        entityName: entidadPropia?.name ?? null,
+        confirmedPayments,
+        ...(entidadPropia ? { offerDelete: true } : {}),
       });
     } catch (err) {
       logRed(`[notificaciones] no se pudo avisar la baja de la entidad ${entidad.id}: ${err.message}`);
@@ -322,14 +314,16 @@ export class EntidadesFinancierasService {
       );
 
       if (avisar) {
-        for (const entidad of entidades) {
-          const propios = new Set(gastosDe(entidad.id).map(String));
-          await this.#avisarBaja(
-            entidad,
-            cierres.filter((c) => propios.has(String(c.purchaseId))),
-            userId,
-          );
-        }
+        await Promise.all(
+          entidades.map((entidad) => {
+            const propios = new Set(gastosDe(entidad.id).map(String));
+            return this.#avisarBaja(
+              entidad,
+              cierres.filter((c) => propios.has(String(c.purchaseId))),
+              userId,
+            );
+          }),
+        );
       }
 
       const borradas = new Map(deleted.map((row) => [String(row.id), row]));

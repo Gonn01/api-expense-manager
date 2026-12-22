@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ErrorCode } from "../utils/errors.js";
 
 vi.mock("../utils/pusher.js", () => ({ triggerCompartidos: vi.fn() }));
-vi.mock("../db.js", () => ({ withTransaction: (fn) => fn(), bestEffort: (fn) => fn() }));
+vi.mock("../db.js", () => ({ withTransaction: (fn) => fn(), afterCommitInOrder: (fn) => fn() }));
 
 const { CompartidosService } = await import("../services/compartidos.service.js");
 

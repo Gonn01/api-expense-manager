@@ -3,7 +3,7 @@ import { PusherEvent } from "../utils/enums.js";
 import { ErrorCode } from "../utils/errors.js";
 
 vi.mock("../utils/pusher.js", () => ({ triggerCompartidos: vi.fn() }));
-vi.mock("../db.js", () => ({ withTransaction: (fn) => fn(), bestEffort: (fn) => fn() }));
+vi.mock("../db.js", () => ({ withTransaction: (fn) => fn(), afterCommitInOrder: (fn) => fn() }));
 
 const { triggerCompartidos } = await import("../utils/pusher.js");
 const { PagosCompartidosService } = await import("../services/pagos-compartidos.service.js");

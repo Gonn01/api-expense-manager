@@ -45,7 +45,7 @@ La carpeta de controllers se llama `controller/`, en singular.
 - Toda operación de service con más de una escritura va en `this.tx(async () => { … })`.
 - Una operación sobre varias filas usa un método de repository que recibe una lista (`getByIds`, `deleteMany`, `createGastoLogs`), no un bucle de llamadas de una fila.
 - Las lecturas independientes van en `Promise.all`: cada consulta es un viaje a la base.
-- Los avisos a Pusher dentro de una transacción salen con `afterCommit`; las escrituras que pueden fallar sin arrastrar la operación, con `bestEffort`.
+- Los avisos a Pusher dentro de una transacción salen con `afterCommit`; el historial de entidades, con `registrarHistorialEntidad` / `registrarHistorialEntidades` (`utils/historial-entidad.js`), que lo escriben en orden después del COMMIT. No se usan savepoints.
 - Orden de bloqueo: primero la sesión de pago y después los gastos.
 - Un cambio de esquema es un `.sql` en `migrations/manual/`, que se ejecuta antes de desplegar el código que lo usa y se suma a `PENDING_MIGRATIONS` (`tests/integration/support/global-setup.js`) hasta regenerar `schema.sql`.
 - Toda tabla nueva con datos de un usuario se suma a `UserRepository.deleteAccountData`.

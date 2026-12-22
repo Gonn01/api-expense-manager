@@ -23,7 +23,7 @@ vi.mock("../db.js", () => ({
     executeQuery: vi.fn(),
     afterCommit: (fn) => fn(),
     withTransaction: (fn) => fn(),
-    bestEffort: (fn) => fn(),
+    afterCommitInOrder: (fn) => fn(),
 }));
 
 const USER_ID = 7;

@@ -1,8 +1,8 @@
 import { MovementType, ExpenseStatus, PusherEvent } from "../utils/enums.js";
 import { triggerCompartidos } from "../utils/pusher.js";
 import { customError, ErrorCode } from "../utils/errors.js";
-import { logRed } from "../utils/logs-custom.js";
-import { withTransaction, bestEffort } from "../db.js";
+import { withTransaction } from "../db.js";
+import { registrarHistorialEntidad } from "../utils/historial-entidad.js";
 import { computeEditLocks } from "../utils/gasto-edit-locks.js";
 
 const conDatosDeEdicion = (emitido) => ({
@@ -113,19 +113,16 @@ export class CompartidosService {
     }
 
     async #vincularYRegistrar(entityId, userId, senderUserId) {
-        await this.entidadesFinancierasRepository.vincularUsuario(entityId, userId, senderUserId);
-        try {
-            const [emisor] = await this.gastosRepository.getUserName(senderUserId);
-            await bestEffort(() =>
-                this.movementsRepository.createEntidadLog(
-                    entityId,
-                    MovementType.LINK,
-                    `Vinculada a ${emisor?.name ?? "un usuario"} al aceptar un gasto compartido`,
-                ),
-            );
-        } catch (err) {
-            logRed(`[historial entidad ${entityId}] no se pudo registrar LINK: ${err.message}`);
-        }
+        const [, [emisor]] = await Promise.all([
+            this.entidadesFinancierasRepository.vincularUsuario(entityId, userId, senderUserId),
+            this.gastosRepository.getUserName(senderUserId),
+        ]);
+        registrarHistorialEntidad(
+            this.movementsRepository,
+            entityId,
+            MovementType.LINK,
+            `Vinculada a ${emisor?.name ?? "un usuario"} al aceptar un gasto compartido`,
+        );
     }
 
     async #copiaPendienteBloqueada(gastoId, userId) {
@@ -175,17 +172,12 @@ export class CompartidosService {
 
             const notif = notifRows[0];
 
-            try {
-                await bestEffort(() =>
-                    this.movementsRepository.createEntidadLog(
-                        entityId,
-                        MovementType.PURCHASE_CREATED,
-                        `Gasto compartido aceptado: "${gasto.name}"`,
-                    ),
-                );
-            } catch (err) {
-                logRed(`[historial entidad ${entityId}] no se pudo registrar PURCHASE_CREATED: ${err.message}`);
-            }
+            registrarHistorialEntidad(
+                this.movementsRepository,
+                entityId,
+                MovementType.PURCHASE_CREATED,
+                `Gasto compartido aceptado: "${gasto.name}"`,
+            );
 
             await Promise.all([
                 this.gastosRepository.updateStatus(gasto.shared_from_id, ExpenseStatus.ACTIVE),
@@ -297,8 +289,10 @@ export class CompartidosService {
 
     async descartar(gastoId, userId) {
         return this.tx(async () => {
-            const { original, copy } = await this.#rechazadoDelEmisor(gastoId, userId);
-            const [actor] = await this.gastosRepository.getUserName(userId);
+            const [{ original, copy }, [actor]] = await Promise.all([
+                this.#rechazadoDelEmisor(gastoId, userId),
+                this.gastosRepository.getUserName(userId),
+            ]);
             const aviso = { actorId: userId, actorName: actor?.name ?? null };
 
             await Promise.all([
@@ -352,17 +346,12 @@ export class CompartidosService {
         });
     }
 
-    async #logBaja(entityId, nombre) {
-        try {
-            await bestEffort(() =>
-                this.movementsRepository.createEntidadLog(
-                    entityId,
-                    MovementType.DELETE,
-                    `Gasto eliminado: "${nombre}"`,
-                ),
-            );
-        } catch (err) {
-            logRed(`[historial entidad ${entityId}] no se pudo registrar DELETE: ${err.message}`);
-        }
+    #logBaja(entityId, nombre) {
+        return registrarHistorialEntidad(
+            this.movementsRepository,
+            entityId,
+            MovementType.DELETE,
+            `Gasto eliminado: "${nombre}"`,
+        );
     }
 }

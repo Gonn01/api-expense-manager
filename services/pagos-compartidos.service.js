@@ -167,8 +167,10 @@ export class PagosCompartidosService {
 
     async confirmarDesdeCopias(items, userId, { comment = null } = {}) {
         if (!items.length) return;
-        await this.#confirmarPendientes(items, comment);
-        const actorName = await this.#actorName(userId);
+        const [, actorName] = await Promise.all([
+            this.#confirmarPendientes(items, comment),
+            this.#actorName(userId),
+        ]);
         const avisos = agruparAvisosDePago(
             items
                 .filter(({ pend }) => pend.created_by_user_id != null)

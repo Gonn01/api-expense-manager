@@ -6,7 +6,7 @@ import { logRed, logYellow } from "./utils/logs-custom.js";
 const connectionString = DATABASE_URL;
 const connection = postgres(connectionString, {
     ssl: DATABASE_SSL === "disable" ? false : "require",
-    idle_timeout: 60 * 5,
+    idle_timeout: 60 * 20,
     max_lifetime: 60 * 30,
     prepare: false,
 });
@@ -41,12 +41,18 @@ export async function withTransaction(fn) {
     if (txStorage.getStore()) return fn();
 
     const pending = [];
+    const inOrder = [];
     const result = await connection.begin((sql) =>
-        txStorage.run({ sql, afterCommit: pending }, fn),
+        txStorage.run({ sql, afterCommit: pending, inOrder }, fn),
     );
 
+    if (inOrder.length) pending.push(() => runInOrder(inOrder));
     await settleEffects(pending);
     return result;
+}
+
+async function runInOrder(effects) {
+    for (const effect of effects) await runEffect(effect);
 }
 
 async function settleEffects(effects) {
@@ -77,8 +83,8 @@ export function afterCommit(fn) {
     store.afterCommit.push(fn);
 }
 
-export async function bestEffort(fn) {
+export function afterCommitInOrder(fn) {
     const store = txStorage.getStore();
-    if (!store) return fn();
-    return store.sql.savepoint((sp) => txStorage.run({ ...store, sql: sp }, fn));
+    if (!store) return settleEffects([fn]);
+    store.inOrder.push(fn);
 }

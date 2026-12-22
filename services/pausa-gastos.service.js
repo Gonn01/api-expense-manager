@@ -1,7 +1,6 @@
 import { ExpenseStatus, MovementType } from "../utils/enums.js";
 import { customError, ErrorCode } from "../utils/errors.js";
-import { logRed } from "../utils/logs-custom.js";
-import { bestEffort } from "../db.js";
+import { registrarHistorialEntidad } from "../utils/historial-entidad.js";
 
 const isFullyPaid = ({ fixed_expense, payed_quotas, number_of_quotas }) =>
     !fixed_expense && Number(payed_quotas ?? 0) >= Number(number_of_quotas ?? 1);
@@ -27,11 +26,12 @@ export class PausaGastosService {
             : await this.gastosRepository.resume(gasto.id);
         if (!row) throw customError(paused ? ErrorCode.EXPENSE_NOT_FOUND : ErrorCode.EXPENSE_NOT_PAUSED);
 
-        if (paused && this.settlementRepository) await this.settlementRepository.removeFromOpenSessions([gasto.id]);
-
         const type = paused ? MovementType.PAUSED : MovementType.RESUMED;
-        await this.movementsRepository.createGastoLog(gasto.id, type, null, null, userId);
-        await this.#logEntidad(
+        await Promise.all([
+            paused && this.settlementRepository ? this.settlementRepository.removeFromOpenSessions([gasto.id]) : null,
+            this.movementsRepository.createGastoLog(gasto.id, type, null, null, userId),
+        ]);
+        this.#logEntidad(
             gasto.financial_entity_id,
             type,
             `${paused ? "Gasto pausado" : "Gasto reanudado"}: "${gasto.name}"`,
@@ -39,7 +39,7 @@ export class PausaGastosService {
 
         if (paused && gasto.is_postponed) {
             await this.movementsRepository.createGastoLog(gasto.id, MovementType.UNPOSTPONED, null, null, userId);
-            await this.#logEntidad(
+            this.#logEntidad(
                 gasto.financial_entity_id,
                 MovementType.UNPOSTPONED,
                 `Postergación quitada al pausar: "${gasto.name}"`,
@@ -49,12 +49,7 @@ export class PausaGastosService {
         return row;
     }
 
-    async #logEntidad(entidadId, type, detail) {
-        if (!entidadId) return;
-        try {
-            await bestEffort(() => this.movementsRepository.createEntidadLog(entidadId, type, detail));
-        } catch (err) {
-            logRed(`[historial entidad ${entidadId}] no se pudo registrar ${type}: ${err.message}`);
-        }
+    #logEntidad(entidadId, type, detail) {
+        return registrarHistorialEntidad(this.movementsRepository, entidadId, type, detail);
     }
 }

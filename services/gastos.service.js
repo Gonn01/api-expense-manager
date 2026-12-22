@@ -10,8 +10,8 @@ import { agruparAvisosDePago } from "../utils/avisos-de-pago.js";
 import { customError, ErrorCode } from "../utils/errors.js";
 import { computeEditLocks, esOriginalSinAceptar } from "../utils/gasto-edit-locks.js";
 import { cambiosParaContraparte, describirCambios, normalizarCambios } from "../utils/ediciones-compartidas.js";
-import { logRed } from "../utils/logs-custom.js";
-import { withTransaction, bestEffort } from "../db.js";
+import { withTransaction } from "../db.js";
+import { registrarHistorialEntidad } from "../utils/historial-entidad.js";
 import {
     compareHistory,
     eventDate,
@@ -61,13 +61,8 @@ export class GastosService {
         this.tx = runInTransaction;
     }
 
-    async #logEntidad(entidadId, type, detail = null) {
-        if (!entidadId) return;
-        try {
-            await bestEffort(() => this.movementsRepository.createEntidadLog(entidadId, type, detail));
-        } catch (err) {
-            logRed(`[historial entidad ${entidadId}] no se pudo registrar ${type}: ${err.message}`);
-        }
+    #logEntidad(entidadId, type, detail = null) {
+        return registrarHistorialEntidad(this.movementsRepository, entidadId, type, detail);
     }
 
     async requireSettlementSession(userId, options) {
@@ -674,8 +669,10 @@ export class GastosService {
 
     async pausar(id, userId) {
         return this.tx(async () => {
-            await this.#getOwnedWithOwner(id, userId);
-            const [sibling] = await this.gastosRepository.getSharedSibling(id, { includePendingApproval: true });
+            const [, [sibling]] = await Promise.all([
+                this.#getOwnedWithOwner(id, userId),
+                this.gastosRepository.getSharedSibling(id, { includePendingApproval: true }),
+            ]);
             if (sibling) {
                 const editRequest = await this.edicionesCompartidasService.solicitarPausa(id, userId, true);
                 return { id: editRequest.purchase_id, requested: true, edit_request: editRequest };
@@ -1089,8 +1086,10 @@ export class GastosService {
         const cantidad = parsePaymentQuotas(quotas);
 
         return this.tx(async () => {
-            const session = await this.getOpenSettlementSession(userId, { forUpdate: true });
-            const siblings = await this.gastosRepository.getSharedSibling(purchase_id, { includePendingApproval: true });
+            const [session, siblings] = await Promise.all([
+                this.getOpenSettlementSession(userId, { forUpdate: true }),
+                this.gastosRepository.getSharedSibling(purchase_id, { includePendingApproval: true }),
+            ]);
             await this.gastosRepository.lockPurchases([purchase_id, siblings[0]?.sibling_id]);
 
             const rows = await this.#getOwnedWithOwner(purchase_id, userId);
