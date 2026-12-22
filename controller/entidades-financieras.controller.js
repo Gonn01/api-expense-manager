@@ -3,6 +3,10 @@ import { HttpStatus } from "../utils/http-status.js";
 import { normalizeMercadoPagoAlias } from "../utils/mercado-pago-alias.js";
 import { parseEntityExpensesQuery } from "../utils/entity-expenses-query.js";
 import { parsePageParams } from "../utils/pagination.js";
+import { isValidEmail } from "../utils/normalize-email.js";
+
+const INVALID_EMAIL_MESSAGE = "El campo 'email' debe ser un email válido";
+const EMAIL_FIELD = { field: "email" };
 
 export class EntidadesFinancierasController {
     constructor(entidadesFinancierasService) {
@@ -105,6 +109,10 @@ export class EntidadesFinancierasController {
                 return badRequest(res, "El campo 'email' debe ser texto");
             }
 
+            if (email?.trim() && !isValidEmail(email)) {
+                return badRequest(res, INVALID_EMAIL_MESSAGE, EMAIL_FIELD);
+            }
+
             if (typeof invitar !== "boolean") {
                 return badRequest(res, "El campo 'invitar' debe ser booleano");
             }
@@ -200,6 +208,10 @@ export class EntidadesFinancierasController {
 
             if (!email) {
                 return badRequest(res, "Falta el campo 'email'");
+            }
+
+            if (!isValidEmail(email)) {
+                return badRequest(res, INVALID_EMAIL_MESSAGE, EMAIL_FIELD);
             }
 
             const response = await this.entidadesFinancierasService.vincularUsuario(id, userId, email);

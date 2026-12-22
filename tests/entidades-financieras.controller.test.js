@@ -26,6 +26,7 @@ describe("EntidadesFinancierasController", () => {
             eliminar: vi.fn(),
             listarGastos: vi.fn(),
             listarMovements: vi.fn(),
+            vincularUsuario: vi.fn(),
         };
         controller = new EntidadesFinancierasController(service);
     });
@@ -134,6 +135,19 @@ describe("EntidadesFinancierasController", () => {
             expect(service.crear).not.toHaveBeenCalled();
         });
 
+        it.each(["juan", "juan@gmail"])("responde 400 VALIDATION_ERROR con el email mal escrito %s, aunque pida invitar", async (email) => {
+            const req = makeReq({ body: { name: "Juan", email, invitar: true } });
+            const res = makeRes();
+
+            await controller.crear(req, res);
+
+            expect(res.status).toHaveBeenCalledWith(400);
+            expect(res.json).toHaveBeenCalledWith(
+                expect.objectContaining({ code: ErrorCode.VALIDATION_ERROR, details: { field: "email" } }),
+            );
+            expect(service.crear).not.toHaveBeenCalled();
+        });
+
         it("pasa invitar: true para crear la entidad con una invitación", async () => {
             const req = makeReq({ body: { name: "Banco Galicia", email: "nuevo@test.com", invitar: true } });
             const res = makeRes();
@@ -199,6 +213,32 @@ describe("EntidadesFinancierasController", () => {
             expect(res.json).toHaveBeenCalledWith(
                 expect.objectContaining({ error: "Ya existe esta entidad", code: ErrorCode.ENTITY_ALREADY_EXISTS }),
             );
+        });
+    });
+
+    describe("vincularUsuario", () => {
+        it("responde 400 VALIDATION_ERROR con un email mal escrito, sin buscar al usuario", async () => {
+            const req = makeReq({ params: { id: "10" }, body: { email: "juan@gmail" } });
+            const res = makeRes();
+
+            await controller.vincularUsuario(req, res);
+
+            expect(res.status).toHaveBeenCalledWith(400);
+            expect(res.json).toHaveBeenCalledWith(
+                expect.objectContaining({ code: ErrorCode.VALIDATION_ERROR, details: { field: "email" } }),
+            );
+            expect(service.vincularUsuario).not.toHaveBeenCalled();
+        });
+
+        it("con un email válido vincula", async () => {
+            const req = makeReq({ params: { id: "10" }, body: { email: "beto@test.com" } });
+            const res = makeRes();
+            service.vincularUsuario.mockResolvedValue({ id: 10, linked_user_id: 2 });
+
+            await controller.vincularUsuario(req, res);
+
+            expect(service.vincularUsuario).toHaveBeenCalledWith("10", 1, "beto@test.com");
+            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ data: { id: 10, linked_user_id: 2 } }));
         });
     });
 

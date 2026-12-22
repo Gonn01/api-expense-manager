@@ -9,7 +9,7 @@ import {
     newInvitationToken,
 } from "../utils/invitation-token.js";
 import { logRed } from "../utils/logs-custom.js";
-import { normalizeEmail } from "../utils/normalize-email.js";
+import { isValidEmail, normalizeEmail } from "../utils/normalize-email.js";
 import { triggerCompartidos } from "../utils/pusher.js";
 
 const toPendingInvitation = (row) => ({ email: row.email, expires_at: row.expires_at });
@@ -57,6 +57,7 @@ export class InvitacionesService {
     }
 
     async crearParaEntidad(entidad, userId, email, { planVerificado = false } = {}) {
+        if (!isValidEmail(email)) throw customError(ErrorCode.VALIDATION_ERROR, { details: { field: "email" } });
         const destino = normalizeEmail(email);
         if (entidad.linked_user_id) throw customError(ErrorCode.ENTITY_ALREADY_HAS_LINK);
 

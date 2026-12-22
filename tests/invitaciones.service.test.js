@@ -62,6 +62,14 @@ describe("InvitacionesService", () => {
     });
 
     describe("invitar", () => {
+        it.each(["juan", "juan@gmail", ""])("crearParaEntidad rechaza el email mal escrito %j con VALIDATION_ERROR", async (email) => {
+            await expect(
+                service.crearParaEntidad({ id: ENTIDAD, linked_user_id: null }, ANA, email),
+            ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR, details: { field: "email" } });
+            expect(authRepository.findUserByEmail).not.toHaveBeenCalled();
+            expect(invitacionesRepository.create).not.toHaveBeenCalled();
+        });
+
         it("guarda solo el hash del token, en minúsculas el email, y devuelve el link", async () => {
             const result = await service.invitar(ENTIDAD, ANA, "  Nuevo@Test.com ");
 

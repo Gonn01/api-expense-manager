@@ -54,6 +54,19 @@ describe("invitar a una persona sin cuenta", () => {
         expect(await executeQuery("SELECT id FROM financial_entities")).toHaveLength(0);
     });
 
+    it("con un email mal escrito responde VALIDATION_ERROR y no crea la entidad ni la invitación, aunque pida invitar", async () => {
+        const response = await ana.post("/entidades-financieras", { name: "Juan", email: "juan", invitar: true });
+        const entidad = await createEntity(ana, "Otra");
+        const vincular = await ana.put(`/entidades-financieras/${entidad}/vincular-usuario`, { email: "juan@gmail" });
+
+        expect(response.status).toBe(400);
+        expect(response.code).toBe(ErrorCode.VALIDATION_ERROR);
+        expect(vincular.status).toBe(400);
+        expect(vincular.code).toBe(ErrorCode.VALIDATION_ERROR);
+        expect(await executeQuery("SELECT id FROM financial_entities WHERE name = 'Juan'")).toHaveLength(0);
+        expect(await invitaciones()).toHaveLength(0);
+    });
+
     it("con invitar, crea la entidad con la invitación pendiente y guarda solo el hash del token", async () => {
         const response = await crearConInvitacion(ana, "Caro");
 

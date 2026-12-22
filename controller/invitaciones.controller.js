@@ -15,7 +15,7 @@ export class InvitacionesController {
             const email = req.body?.email;
 
             if (!isValidEmail(email)) {
-                return badRequest(res, "El campo 'email' debe ser un email válido");
+                return badRequest(res, "El campo 'email' debe ser un email válido", { field: "email" });
             }
 
             const response = await this.invitacionesService.invitar(id, userId, email);
