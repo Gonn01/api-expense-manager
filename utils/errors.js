@@ -46,6 +46,12 @@ const CATALOG = Object.freeze({
     ENTITY_OR_NAME_REQUIRED: { status: HttpStatus.BAD_REQUEST, message: "Debe seleccionar una entidad o proporcionar un nombre para crear una nueva" },
     CANNOT_LINK_OWN_ACCOUNT: { status: HttpStatus.BAD_REQUEST, message: "No podés vincular tu propia cuenta" },
     ENTITY_ALREADY_LINKED: { status: HttpStatus.BAD_REQUEST, message: "Ya tenés una entidad vinculada a ese usuario" },
+    ENTITY_ALREADY_HAS_LINK: { status: HttpStatus.CONFLICT, message: "Esta entidad ya está vinculada a una persona. Desvinculala para invitar a otra." },
+
+    INVITATION_NOT_FOUND: { status: HttpStatus.NOT_FOUND, message: "La invitación no existe o ya no está disponible" },
+    INVITATION_EXPIRED: { status: HttpStatus.GONE, message: "La invitación venció. Pedile a quien te invitó que te mande un link nuevo." },
+    INVITATION_ALREADY_PENDING: { status: HttpStatus.CONFLICT, message: "Ya tenés una invitación pendiente para ese email en otra entidad" },
+    INVITED_EMAIL_REGISTERED: { status: HttpStatus.CONFLICT, message: "Ese email ya tiene una cuenta: vinculá la entidad directamente" },
 
     USER_NOT_FOUND: { status: HttpStatus.NOT_FOUND, message: "Usuario no encontrado" },
     USER_EMAIL_NOT_FOUND: { status: HttpStatus.NOT_FOUND, message: "No existe un usuario registrado con ese email" },

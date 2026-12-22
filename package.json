@@ -21,6 +21,7 @@
     "test:integration": "vitest run --config vitest.integration.config.js",
     "start:local": "node scripts/local-stack.js",
     "plan:set": "node scripts/set-plan.js",
+    "invitations:purge": "node scripts/purge-invitations.js",
     "evidence:load": "node scripts/evidence/load-test.js",
     "evidence:resilience": "node scripts/evidence/resilience-test.js"
   },

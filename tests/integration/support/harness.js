@@ -8,6 +8,7 @@ import { assertLocalDatabase } from "./postgres-local.js";
 
 const TABLES = [
     "auth_rate_limits",
+    "entity_invitations",
     "notifications",
     "purchase_edit_requests",
     "settlement_session_items",

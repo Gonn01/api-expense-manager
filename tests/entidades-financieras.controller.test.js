@@ -95,7 +95,7 @@ describe("EntidadesFinancierasController", () => {
 
             await controller.crear(req, res);
 
-            expect(service.crear).toHaveBeenCalledWith("Banco Galicia", 1, null);
+            expect(service.crear).toHaveBeenCalledWith("Banco Galicia", 1, null, { invitar: false });
             expect(res.status).toHaveBeenCalledWith(201);
             expect(res.json).toHaveBeenCalledWith({
                 message: "Entidad financiera creada con éxito",
@@ -110,7 +110,7 @@ describe("EntidadesFinancierasController", () => {
 
             await controller.crear(req, res);
 
-            expect(service.crear).toHaveBeenCalledWith("Banco Galicia", 1, "beto@test.com");
+            expect(service.crear).toHaveBeenCalledWith("Banco Galicia", 1, "beto@test.com", { invitar: false });
             expect(res.status).toHaveBeenCalledWith(201);
         });
 
@@ -121,11 +121,32 @@ describe("EntidadesFinancierasController", () => {
 
             await controller.crear(req, res);
 
-            expect(service.crear).toHaveBeenCalledWith("Banco Galicia", 1, null);
+            expect(service.crear).toHaveBeenCalledWith("Banco Galicia", 1, null, { invitar: false });
         });
 
         it("responde 400 si el email no es texto", async () => {
             const req = makeReq({ body: { name: "Banco Galicia", email: 123 } });
+            const res = makeRes();
+
+            await controller.crear(req, res);
+
+            expect(res.status).toHaveBeenCalledWith(400);
+            expect(service.crear).not.toHaveBeenCalled();
+        });
+
+        it("pasa invitar: true para crear la entidad con una invitación", async () => {
+            const req = makeReq({ body: { name: "Banco Galicia", email: "nuevo@test.com", invitar: true } });
+            const res = makeRes();
+            service.crear.mockResolvedValue({ id: 10, invitation_url: "https://web/invitacion/abc" });
+
+            await controller.crear(req, res);
+
+            expect(service.crear).toHaveBeenCalledWith("Banco Galicia", 1, "nuevo@test.com", { invitar: true });
+            expect(res.status).toHaveBeenCalledWith(201);
+        });
+
+        it("responde 400 si invitar no es booleano", async () => {
+            const req = makeReq({ body: { name: "Banco Galicia", email: "nuevo@test.com", invitar: "si" } });
             const res = makeRes();
 
             await controller.crear(req, res);

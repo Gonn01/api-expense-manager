@@ -36,6 +36,7 @@ Crear un archivo `.env` en la raíz (está en `.gitignore`, no se versiona). Se 
 DATABASE_URL=postgres://usuario:contraseña@localhost:5432/plataforma_deudas
 JWT_SECRET=un-secreto-largo-y-aleatorio
 WEB_PROXY_SECRET=
+WEB_APP_URL=http://localhost:5173
 PORT=3000
 
 PUSHER_APP_ID=
@@ -58,6 +59,7 @@ FIREBASE_PRIVATE_KEY=
 | `DATABASE_SSL` | No | Con `disable` conecta sin TLS. Lo usa solo el entorno local temporal; en cualquier otro caso se exige TLS. |
 | `JWT_SECRET` | Sí | Secreto con el que se firman y verifican los JWT de sesión. |
 | `WEB_PROXY_SECRET` | En producción | Secreto compartido con el proyecto de Vercel de la web (el mismo valor en los dos). Con él, la API toma como IP del cliente la que declara el middleware de la web en `X-Web-Client-Ip`; sin él la ignora y los límites por IP pueden contar a todos los usuarios de la web juntos. |
+| `WEB_APP_URL` | En producción | Dirección pública de la web, sin `/` al final. Con ella se arma el link de las invitaciones a personas sin cuenta (`<WEB_APP_URL>/invitacion/<token>`). Por defecto `http://localhost:5173` (el servidor de Vite); en producción va la URL de Vercel de la web, y en cada entorno la suya. |
 | `PORT` | No | Puerto HTTP. Por defecto `3000`. |
 | `PUSHER_APP_ID`, `PUSHER_KEY`, `PUSHER_SECRET`, `PUSHER_CLUSTER` | No | Credenciales de Pusher Channels para publicar los eventos de gastos compartidos. |
 | `BEAMS_INSTANCE_ID`, `BEAMS_SECRET_KEY` | No | Credenciales de Pusher Beams para emitir tokens y enviar notificaciones push a Android. |
@@ -98,6 +100,7 @@ Los orígenes permitidos por CORS están definidos en `index.js`; para consumir 
 | `npm run test:integration` | Tests por HTTP contra un Postgres local temporal (requiere PostgreSQL 17 o superior instalado) |
 | `npm run start:local` | API en el puerto 3100 con una base temporal y sin servicios externos |
 | `npm run plan:set -- <email> <GRATIS\|PAGO>` | Cambia a mano el plan de un usuario (no hay cobro integrado) |
+| `npm run invitations:purge` | Borra las invitaciones a personas sin cuenta canceladas o vencidas (también se borran solas al crear o reenviar una invitación y al iniciar sesión) |
 | `npm run evidence:load -- <carpeta>` | Prueba de carga local |
 | `npm run evidence:resilience -- <carpeta>` | Prueba local de caídas, backup y restauración |
 | `npx eslint .` | Lint |

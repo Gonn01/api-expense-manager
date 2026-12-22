@@ -94,7 +94,7 @@ export class EntidadesFinancierasController {
 
     crear = async (req, res) => {
         try {
-            const { name, email } = req.body;
+            const { name, email, invitar = false } = req.body;
             const { userId } = req.session;
 
             if (!name) {
@@ -105,7 +105,13 @@ export class EntidadesFinancierasController {
                 return badRequest(res, "El campo 'email' debe ser texto");
             }
 
-            const response = await this.entidadesFinancierasService.crear(name, userId, email?.trim() || null);
+            if (typeof invitar !== "boolean") {
+                return badRequest(res, "El campo 'invitar' debe ser booleano");
+            }
+
+            const response = await this.entidadesFinancierasService.crear(name, userId, email?.trim() || null, {
+                invitar,
+            });
 
             res.status(HttpStatus.CREATED).json({
                 message: "Entidad financiera creada con éxito",
