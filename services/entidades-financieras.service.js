@@ -6,6 +6,7 @@ import { withTransaction } from "../db.js";
 import { registrarHistorialEntidad } from "../utils/historial-entidad.js";
 import { pageSize, takePage } from "../utils/pagination.js";
 import { detalleDesvinculacion } from "../utils/entidad-desvinculacion.js";
+import { VinculosEntidadService } from "./vinculos-entidad.service.js";
 
 const toStateCounts = (rows = []) => {
   const counts = Object.fromEntries(Object.values(EntityExpenseState).map((estado) => [estado, 0]));
@@ -35,8 +36,14 @@ export class EntidadesFinancierasService {
     settlementRepository = null,
     pagosCompartidosService = null,
     planesService = null,
+    invitacionesService = null,
+    vinculosEntidadService = null,
     runInTransaction = withTransaction,
   }) {
+    this.invitacionesService = invitacionesService;
+    this.vinculos =
+      vinculosEntidadService ??
+      new VinculosEntidadService({ entidadesFinancierasRepository, gastosRepository, movementsRepository });
     this.planesService = planesService;
     this.settlementRepository = settlementRepository;
     this.pagosCompartidosService = pagosCompartidosService;
@@ -49,22 +56,6 @@ export class EntidadesFinancierasService {
 
   #log(entidadId, type, detail = null) {
     return registrarHistorialEntidad(this.movementsRepository, entidadId, type, detail);
-  }
-
-  async #avisarVinculo(event, destinatarioId, actorId) {
-    try {
-      const [[actor], [entidadPropia]] = await Promise.all([
-        this.gastosRepository.getUserName(actorId),
-        this.entidadesFinancierasRepository.findByLinkedUser(destinatarioId, actorId),
-      ]);
-      await triggerCompartidos(destinatarioId, event, {
-        actorId,
-        actorName: actor?.name ?? null,
-        entityId: entidadPropia?.id ?? null,
-      });
-    } catch (err) {
-      logRed(`[notificaciones] no se pudo avisar ${event}: ${err.message}`);
-    }
   }
 
   async #avisarBaja(entidad, cierres, actorId) {
@@ -146,6 +137,7 @@ export class EntidadesFinancierasService {
       linked_user_id: entity.linked_user_id,
       linked_user_name: entity.linked_user_name ?? null,
       linked_user_email: entity.linked_user_email ?? null,
+      pending_invitation: entity.pending_invitation ?? null,
       gastos_pendientes: gastosPendientes,
       pending_count: gastosPendientes.length,
       counts: toStateCounts(counts),
@@ -205,7 +197,7 @@ export class EntidadesFinancierasService {
     return { items, next_before: next };
   }
 
-  async crear(name, userId, email = null) {
+  async crear(name, userId, email = null, { invitar = false } = {}) {
     return this.tx(async () => {
       const existing = await this.entidadesFinancierasRepository.findByName(userId, name);
       if (existing.length) throw customError(ErrorCode.ENTITY_ALREADY_EXISTS);
@@ -213,17 +205,30 @@ export class EntidadesFinancierasService {
       await this.planesService?.assertPuedeCrearEntidad(userId);
 
       let linkedUser = null;
+      let invitarA = null;
       if (email) {
         await this.entidadesFinancierasRepository.lockLinksOf(userId);
         await this.planesService?.assertPuedeVincular(userId);
-        linkedUser = await this.#usuarioVinculable(userId, email);
+        try {
+          linkedUser = await this.#usuarioVinculable(userId, email);
+        } catch (err) {
+          if (!invitar || !this.invitacionesService || err.code !== ErrorCode.USER_EMAIL_NOT_FOUND) throw err;
+          invitarA = email;
+        }
       }
 
       const [row] = await this.entidadesFinancierasRepository.create(name, userId);
 
       await this.movementsRepository.createEntidadLog(row.id, MovementType.CREATION);
 
-      if (linkedUser) return this.#aplicarVinculo(row, userId, linkedUser);
+      if (linkedUser) return this.vinculos.aplicar(row, userId, linkedUser);
+
+      if (invitarA) {
+        const invitacion = await this.invitacionesService.crearParaEntidad(row, userId, invitarA, {
+          planVerificado: true,
+        });
+        return { ...row, ...invitacion };
+      }
 
       return row;
     });
@@ -302,6 +307,7 @@ export class EntidadesFinancierasService {
           gastoIds.map((gastoId) => ({ gastoId, movementType: MovementType.DELETE })),
         ),
         session ? this.settlementRepository.removeItems(session.id, gastoIds) : null,
+        this.invitacionesService?.cancelarDeEntidades(entidadIds) ?? null,
       ]);
 
       await this.movementsRepository.createEntidadLogs(
@@ -345,9 +351,11 @@ export class EntidadesFinancierasService {
     const entidad = await this.entidadesFinancierasRepository.getById(entityId, userId);
     if (!entidad.length) throw customError(ErrorCode.ENTITY_NOT_FOUND);
 
-    await this.planesService?.assertPuedeVincular(userId, entidad[0].linked_user_id != null);
+    const yaCuenta = entidad[0].linked_user_id != null || entidad[0].pending_invitation != null;
+    await this.planesService?.assertPuedeVincular(userId, yaCuenta);
     const linkedUser = await this.#usuarioVinculable(userId, email);
-    return this.#aplicarVinculo(entidad[0], userId, linkedUser);
+    await this.invitacionesService?.cancelarDeEntidades([entityId]);
+    return this.vinculos.aplicar(entidad[0], userId, linkedUser);
   }
 
   async #usuarioVinculable(userId, email) {
@@ -368,22 +376,6 @@ export class EntidadesFinancierasService {
     return linkedUser;
   }
 
-  async #aplicarVinculo(entidad, userId, linkedUser) {
-    const entityId = entidad.id;
-    const updated = await this.entidadesFinancierasRepository.vincularUsuario(entityId, userId, linkedUser.id);
-
-    const quien = linkedUser.email ? `${linkedUser.name} (${linkedUser.email})` : linkedUser.name;
-    await this.#log(entityId, MovementType.LINK, `Vinculada a ${quien}`);
-
-    const anterior = entidad.linked_user_id;
-    if (anterior && String(anterior) !== String(linkedUser.id)) {
-      await this.#avisarVinculo(PusherEvent.ENTIDAD_DESVINCULADA, anterior, userId);
-    }
-    await this.#avisarVinculo(PusherEvent.ENTIDAD_VINCULADA, linkedUser.id, userId);
-
-    return { ...updated[0], linked_user_name: linkedUser.name, linked_user_email: linkedUser.email };
-  }
-
   async desvincularUsuario(entityId, userId) {
     const entidad = await this.entidadesFinancierasRepository.getById(entityId, userId);
     if (!entidad.length) throw customError(ErrorCode.ENTITY_NOT_FOUND);
@@ -393,7 +385,7 @@ export class EntidadesFinancierasService {
 
     if (prev.linked_user_id) {
       await this.#log(entityId, MovementType.UNLINK, detalleDesvinculacion(prev));
-      await this.#avisarVinculo(PusherEvent.ENTIDAD_DESVINCULADA, prev.linked_user_id, userId);
+      await this.vinculos.avisar(PusherEvent.ENTIDAD_DESVINCULADA, prev.linked_user_id, userId);
     }
 
     return updated[0];

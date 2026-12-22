@@ -56,6 +56,42 @@ describe("AuthService", () => {
             expect(token).toEqual(expect.any(String));
         });
 
+        it("activa las invitaciones pendientes del usuario antes de crear la sesión", async () => {
+            const hash = await bcrypt.hash("1234", 4);
+            authRepository.findUserWithPasswordByEmail.mockResolvedValue([{ ...publicUser, password: hash }]);
+            const invitacionesService = { activarPendientes: vi.fn().mockResolvedValue([]) };
+            const conInvitaciones = new AuthService({ authRepository, rateLimitService, verifyIdToken, invitacionesService });
+
+            await conInvitaciones.login("juan@test.com", "1234");
+
+            expect(invitacionesService.activarPendientes).toHaveBeenCalledWith(
+                expect.objectContaining({ id: 1, email: "juan@test.com" }),
+            );
+        });
+
+        it("un error al activar las invitaciones no corta el inicio de sesión", async () => {
+            const hash = await bcrypt.hash("1234", 4);
+            authRepository.findUserWithPasswordByEmail.mockResolvedValue([{ ...publicUser, password: hash }]);
+            const invitacionesService = { activarPendientes: vi.fn().mockRejectedValue(new Error("base caída")) };
+            const conInvitaciones = new AuthService({ authRepository, rateLimitService, verifyIdToken, invitacionesService });
+
+            const { user, token } = await conInvitaciones.login("juan@test.com", "1234");
+
+            expect(user).toEqual(publicUser);
+            expect(token).toEqual(expect.any(String));
+        });
+
+        it("no activa invitaciones si las credenciales son inválidas", async () => {
+            authRepository.findUserWithPasswordByEmail.mockResolvedValue([]);
+            const invitacionesService = { activarPendientes: vi.fn() };
+            const conInvitaciones = new AuthService({ authRepository, rateLimitService, verifyIdToken, invitacionesService });
+
+            await expect(conInvitaciones.login("juan@test.com", "1234")).rejects.toMatchObject({
+                code: ErrorCode.INVALID_CREDENTIALS,
+            });
+            expect(invitacionesService.activarPendientes).not.toHaveBeenCalled();
+        });
+
         it("busca el correo normalizado", async () => {
             authRepository.findUserWithPasswordByEmail.mockResolvedValue([]);
 
@@ -175,6 +211,17 @@ describe("AuthService", () => {
 
             expect(user).toEqual(publicUser);
             expect(authRepository.linkFirebaseId).not.toHaveBeenCalled();
+        });
+
+        it("activa las invitaciones pendientes del email de Google antes de crear la sesión", async () => {
+            authRepository.findUserByFirebaseId.mockResolvedValue([publicUser]);
+            const invitacionesService = { activarPendientes: vi.fn().mockResolvedValue([50]) };
+            const conInvitaciones = new AuthService({ authRepository, rateLimitService, verifyIdToken, invitacionesService });
+
+            const { token } = await conInvitaciones.firebaseLogin("id-token");
+
+            expect(invitacionesService.activarPendientes).toHaveBeenCalledWith(publicUser);
+            expect(token).toEqual(expect.any(String));
         });
 
         it("crea la cuenta con los datos del token y el correo normalizado", async () => {

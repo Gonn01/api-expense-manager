@@ -8,6 +8,7 @@ import { EntidadesFinancierasService } from "../services/entidades-financieras.s
 import { PagosCompartidosService } from "../services/pagos-compartidos.service.js";
 import { EdicionesCompartidasRepository } from "../repositories/ediciones-compartidas.repository.js";
 import { makePlanesService } from "./planes.factory.js";
+import { makeInvitacionesService } from "./invitaciones.factory.js";
 
 export function makeEntidadesFinancierasService() {
     const gastosRepository = new GastosRepository();
@@ -31,6 +32,7 @@ export function makeEntidadesFinancierasService() {
         settlementRepository,
         pagosCompartidosService,
         planesService: makePlanesService(),
+        invitacionesService: makeInvitacionesService(),
     });
 }
 

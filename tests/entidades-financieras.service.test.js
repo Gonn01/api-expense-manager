@@ -61,6 +61,23 @@ describe("EntidadesFinancierasService: eliminar y restaurar en cascada", () => {
         });
     });
 
+    it("eliminar la entidad cancela su invitación pendiente", async () => {
+        const invitacionesService = { cancelarDeEntidades: vi.fn(async () => []) };
+        const conInvitaciones = new EntidadesFinancierasService({
+            entidadesFinancierasRepository,
+            gastosRepository,
+            movementsRepository,
+            settlementRepository,
+            pagosCompartidosService,
+            invitacionesService,
+            runInTransaction: (fn) => fn(),
+        });
+
+        await conInvitaciones.eliminar(ENTIDAD, USER);
+
+        expect(invitacionesService.cancelarDeEntidades).toHaveBeenCalledWith([ENTIDAD]);
+    });
+
     it("elimina los gastos de la entidad, cierra los compartidos en lote y los quita de la sesión", async () => {
         const result = await service.eliminar(ENTIDAD, USER);
 

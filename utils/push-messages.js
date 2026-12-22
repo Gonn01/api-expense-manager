@@ -40,6 +40,7 @@ const CATALOG = Object.freeze({
             [PusherEvent.ENTIDAD_VINCULADA]: (who) => `${who} te vinculó a una de sus entidades`,
             [PusherEvent.ENTIDAD_DESVINCULADA]: (who) => `${who} dejó de tener su entidad vinculada con vos`,
             [PusherEvent.ENTIDAD_ELIMINADA]: (who) => `${who} eliminó una entidad que tenía vinculada con vos`,
+            [PusherEvent.INVITACION_ACEPTADA]: (who) => `${who} aceptó tu invitación`,
         },
         pauseEvents: {
             [PusherEvent.EDICION_SOLICITADA]: (who, paused) =>
@@ -91,6 +92,7 @@ const CATALOG = Object.freeze({
             [PusherEvent.ENTIDAD_VINCULADA]: (who) => `${who} linked you to one of their entities`,
             [PusherEvent.ENTIDAD_DESVINCULADA]: (who) => `${who} no longer has their entity linked to you`,
             [PusherEvent.ENTIDAD_ELIMINADA]: (who) => `${who} deleted an entity that was linked to you`,
+            [PusherEvent.INVITACION_ACEPTADA]: (who) => `${who} accepted your invitation`,
         },
         pauseEvents: {
             [PusherEvent.EDICION_SOLICITADA]: (who, paused) =>

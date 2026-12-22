@@ -8,6 +8,7 @@ export const HttpStatus = Object.freeze({
     FORBIDDEN:             403,
     NOT_FOUND:             404,
     CONFLICT:              409,
+    GONE:                  410,
     UNPROCESSABLE_ENTITY:  422,
 
     INTERNAL_SERVER_ERROR: 500,

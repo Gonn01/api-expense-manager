@@ -158,6 +158,7 @@ export class UserRepository {
             `DELETE FROM purchases WHERE id IN (${OWN_PURCHASES})`,
             `DELETE FROM financial_entities_movements
              WHERE financial_entity_id IN (SELECT id FROM financial_entities WHERE user_id = $1)`,
+            `DELETE FROM entity_invitations WHERE inviter_id = $1`,
             `DELETE FROM financial_entities WHERE user_id = $1`,
             `DELETE FROM user_categories WHERE user_id = $1`,
             `DELETE FROM notifications WHERE user_id = $1`,

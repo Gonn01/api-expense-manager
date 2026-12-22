@@ -215,6 +215,41 @@ ALTER TABLE public.financial_entities_movements ALTER COLUMN id ADD GENERATED AL
 
 
 --
+-- Name: entity_invitations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.entity_invitations (
+    id bigint NOT NULL,
+    entity_id bigint NOT NULL,
+    inviter_id bigint NOT NULL,
+    email text,
+    token_hash text NOT NULL,
+    status text DEFAULT 'PENDING'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone DEFAULT (now() + '90 days'::interval) NOT NULL,
+    accepted_user_id bigint,
+    accepted_at timestamp with time zone,
+    CONSTRAINT entity_invitations_email_check CHECK ((email = lower(email))),
+    CONSTRAINT entity_invitations_pending_email_check CHECK (((status <> 'PENDING'::text) OR (email IS NOT NULL))),
+    CONSTRAINT entity_invitations_status_check CHECK ((status = ANY (ARRAY['PENDING'::text, 'ACCEPTED'::text, 'CANCELLED'::text])))
+);
+
+
+--
+-- Name: entity_invitations_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.entity_invitations ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.entity_invitations_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: purchase_edit_requests; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -614,6 +649,67 @@ ALTER TABLE ONLY public.users
 
 
 --
+-- Name: entity_invitations entity_invitations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.entity_invitations
+    ADD CONSTRAINT entity_invitations_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: entity_invitations entity_invitations_token_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.entity_invitations
+    ADD CONSTRAINT entity_invitations_token_hash_key UNIQUE (token_hash);
+
+
+--
+-- Name: entity_invitations_one_pending; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX entity_invitations_one_pending ON public.entity_invitations USING btree (entity_id) WHERE (status = 'PENDING'::text);
+
+
+--
+-- Name: entity_invitations_pending_email; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX entity_invitations_pending_email ON public.entity_invitations USING btree (lower(email)) WHERE (status = 'PENDING'::text);
+
+
+--
+-- Name: entity_invitations_inviter; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX entity_invitations_inviter ON public.entity_invitations USING btree (inviter_id);
+
+
+--
+-- Name: entity_invitations entity_invitations_entity_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.entity_invitations
+    ADD CONSTRAINT entity_invitations_entity_id_fkey FOREIGN KEY (entity_id) REFERENCES public.financial_entities(id) ON DELETE CASCADE;
+
+
+--
+-- Name: entity_invitations entity_invitations_inviter_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.entity_invitations
+    ADD CONSTRAINT entity_invitations_inviter_id_fkey FOREIGN KEY (inviter_id) REFERENCES public.users(id);
+
+
+--
+-- Name: entity_invitations entity_invitations_accepted_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.entity_invitations
+    ADD CONSTRAINT entity_invitations_accepted_user_id_fkey FOREIGN KEY (accepted_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
 -- Name: purchase_edit_requests_counterparty; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -803,6 +899,12 @@ ALTER TABLE public.financial_entities ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.financial_entities_movements ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: entity_invitations; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.entity_invitations ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: purchase_edit_requests; Type: ROW SECURITY; Schema: public; Owner: -
