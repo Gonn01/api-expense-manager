@@ -41,7 +41,10 @@ const CATALOG = Object.freeze({
             [PusherEvent.ENTIDAD_DESVINCULADA]: (who) => `${who} dejó de tener su entidad vinculada con vos`,
             [PusherEvent.ENTIDAD_ELIMINADA]: (who) => `${who} eliminó una entidad que tenía vinculada con vos`,
             [PusherEvent.INVITACION_ACEPTADA]: (who) => `${who} aceptó tu invitación`,
-            [PusherEvent.PLAN_PREMIO_GANADO]: () => "¡Ganaste un mes de plan pago gratis por invitar a 3 personas!",
+            [PusherEvent.PLAN_PREMIO_GANADO]: (months) =>
+                months > 1
+                    ? `¡Ganaste ${months} meses de plan pago gratis por tus invitaciones!`
+                    : "¡Ganaste un mes de plan pago gratis por invitar a 3 personas!",
         },
         pauseEvents: {
             [PusherEvent.EDICION_SOLICITADA]: (who, paused) =>
@@ -94,7 +97,10 @@ const CATALOG = Object.freeze({
             [PusherEvent.ENTIDAD_DESVINCULADA]: (who) => `${who} no longer has their entity linked to you`,
             [PusherEvent.ENTIDAD_ELIMINADA]: (who) => `${who} deleted an entity that was linked to you`,
             [PusherEvent.INVITACION_ACEPTADA]: (who) => `${who} accepted your invitation`,
-            [PusherEvent.PLAN_PREMIO_GANADO]: () => "You earned a free month of the paid plan for inviting 3 people!",
+            [PusherEvent.PLAN_PREMIO_GANADO]: (months) =>
+                months > 1
+                    ? `You earned ${months} free months of the paid plan for your invitations!`
+                    : "You earned a free month of the paid plan for inviting 3 people!",
         },
         pauseEvents: {
             [PusherEvent.EDICION_SOLICITADA]: (who, paused) =>
@@ -126,6 +132,10 @@ export function buildPushMessage(event, data = {}, language = DEFAULT_LANGUAGE) 
     const renderSeveral = data.paymentsCount > 1 ? texts.severalPayments[event] : null;
     if (renderSeveral) {
         return { title: texts.title, body: renderSeveral(data.actorName || texts.otherPerson, data.paymentsCount) };
+    }
+
+    if (event === PusherEvent.PLAN_PREMIO_GANADO) {
+        return { title: texts.title, body: render(Number(data.months) || 1) };
     }
 
     if (event === PusherEvent.PAGO_PENDIENTE && !data.actorName) {

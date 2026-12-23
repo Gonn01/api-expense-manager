@@ -12,7 +12,6 @@ import {
 } from "./support/harness.js";
 import { PusherEvent } from "../../utils/enums.js";
 import { ErrorCode } from "../../utils/errors.js";
-import { LIMITES_GRATIS } from "../../utils/planes.js";
 
 const INVITADA = "caro@test.com";
 
@@ -241,30 +240,13 @@ describe("invitaciones y el plan Gratis", () => {
         gratis = await createUser("Gina", { plan: "GRATIS" });
     });
 
-    it("las invitaciones pendientes cuentan como personas vinculadas y respetan el límite", async () => {
-        for (let i = 0; i < LIMITES_GRATIS.linked_people; i += 1) {
+    it("el plan Gratis puede invitar sin límite de personas", async () => {
+        for (let i = 0; i < 8; i += 1) {
             const ok = await crearConInvitacion(gratis, `Persona ${i}`, `persona${i}@test.com`);
             expect(ok.status).toBe(201);
         }
 
-        const extra = await crearConInvitacion(gratis, "Una más", "extra@test.com");
-        const plan = await gratis.get("/user/plan");
-
-        expect(extra.code).toBe(ErrorCode.PLAN_LINK_LIMIT);
-        expect(plan.data.usage.linked_people).toBe(LIMITES_GRATIS.linked_people);
-        expect(await executeQuery("SELECT id FROM financial_entities WHERE name = 'Una más'")).toHaveLength(0);
-    });
-
-    it("no cuentan las invitaciones vencidas ni las de entidades eliminadas", async () => {
-        const primera = await crearConInvitacion(gratis, "Vencida", "vencida@test.com");
-        const segunda = await crearConInvitacion(gratis, "Borrada", "borrada@test.com");
-        await executeQuery("UPDATE entity_invitations SET expires_at = now() - interval '1 day' WHERE entity_id = $1", [
-            primera.data.id,
-        ]);
-        await executeQuery("UPDATE financial_entities SET deleted = true WHERE id = $1", [segunda.data.id]);
-
-        const plan = await gratis.get("/user/plan");
-
-        expect(plan.data.usage.linked_people).toBe(0);
+        expect(await executeQuery("SELECT id FROM entity_invitations WHERE status = 'PENDING'")).toHaveLength(8);
+        expect((await gratis.get("/user/plan")).data.usage).not.toHaveProperty("linked_people");
     });
 });

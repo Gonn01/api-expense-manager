@@ -2,7 +2,6 @@ export const LIMITES_GRATIS = Object.freeze({
     entities: 10,
     active_expenses: 50,
     categories: 5,
-    linked_people: 6,
     history_months: 3,
 });
 

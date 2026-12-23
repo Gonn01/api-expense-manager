@@ -48,7 +48,7 @@ describe("InvitacionesService", () => {
         authRepository = { findUserByEmail: vi.fn(async () => []) };
         vinculosEntidadService = { aplicar: vi.fn(async (entidad) => ({ ...entidad, linked_user_id: 9 })) };
         rateLimitService = { consume: vi.fn(async () => {}) };
-        planesService = { assertPuedeVincular: vi.fn(async () => {}), premiarInvitaciones: vi.fn(async () => null) };
+        planesService = { premiarInvitaciones: vi.fn(async () => null) };
         service = new InvitacionesService({
             invitacionesRepository,
             entidadesFinancierasRepository,
@@ -87,22 +87,12 @@ describe("InvitacionesService", () => {
             });
         });
 
-        it("controla el límite del plan y el cupo diario antes de crear", async () => {
+        it("controla el cupo diario antes de crear, sin límite de personas en el plan", async () => {
             await service.invitar(ENTIDAD, ANA, "nuevo@test.com");
 
-            expect(planesService.assertPuedeVincular).toHaveBeenCalledWith(ANA, false);
             expect(rateLimitService.consume).toHaveBeenCalledWith([
                 { key: `invitations:${ANA}`, limit: 20, windowSeconds: 86400 },
             ]);
-        });
-
-        it("no crea nada si el plan Gratis llegó al límite de personas", async () => {
-            planesService.assertPuedeVincular.mockRejectedValue(customError(ErrorCode.PLAN_LINK_LIMIT));
-
-            await expect(service.invitar(ENTIDAD, ANA, "nuevo@test.com")).rejects.toMatchObject({
-                code: ErrorCode.PLAN_LINK_LIMIT,
-            });
-            expect(invitacionesRepository.create).not.toHaveBeenCalled();
         });
 
         it("no crea nada si se superó el cupo diario de invitaciones", async () => {
@@ -114,12 +104,11 @@ describe("InvitacionesService", () => {
             expect(invitacionesRepository.create).not.toHaveBeenCalled();
         });
 
-        it("reemplaza la invitación pendiente de la misma entidad sin volver a contarla en el plan", async () => {
+        it("reemplaza la invitación pendiente de la misma entidad", async () => {
             invitacionesRepository.getPendingOfEntity.mockResolvedValue([{ id: 40, vigente: true }]);
 
             await service.invitar(ENTIDAD, ANA, "otro@test.com");
 
-            expect(planesService.assertPuedeVincular).toHaveBeenCalledWith(ANA, true);
             expect(invitacionesRepository.cancelPendingOfEntities).toHaveBeenCalledWith([ENTIDAD]);
             expect(invitacionesRepository.create).toHaveBeenCalledTimes(1);
         });
@@ -206,16 +195,15 @@ describe("InvitacionesService", () => {
             const result = await service.reenviar(ENTIDAD, ANA);
 
             expect(invitacionesRepository.renew).toHaveBeenCalledWith(ENTIDAD, hashInvitationToken(TOKEN), 90);
-            expect(planesService.assertPuedeVincular).not.toHaveBeenCalled();
             expect(result.invitation_url).toBe(`https://web.test/invitacion/${TOKEN}`);
         });
 
-        it("reenviar una vencida vuelve a controlar el límite del plan", async () => {
+        it("reenviar una vencida la renueva sin límite de personas en el plan", async () => {
             invitacionesRepository.getPendingOfEntity.mockResolvedValue([{ id: 50, vigente: false }]);
 
             await service.reenviar(ENTIDAD, ANA);
 
-            expect(planesService.assertPuedeVincular).toHaveBeenCalledWith(ANA);
+            expect(invitacionesRepository.renew).toHaveBeenCalledWith(ENTIDAD, hashInvitationToken(TOKEN), 90);
         });
 
         it("reenviar sin invitación pendiente responde INVITATION_NOT_FOUND", async () => {

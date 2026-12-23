@@ -121,6 +121,23 @@ describe("invitaciones efectivas", () => {
         expect((await ana.get("/user/plan")).data.referrals.effective).toBe(0);
     });
 
+    it("los alias con + y los puntos de Gmail cuentan como una sola persona", async () => {
+        const alias = ["ana+1@gmail.com", "ana+2@gmail.com", "a.na@gmail.com"];
+        for (const [i, email] of alias.entries()) {
+            const response = await ana.post("/entidades-financieras", { name: `Alias ${i}`, email, invitar: true });
+            expect(response.status).toBe(201);
+        }
+        await pasarA("GRATIS");
+        for (const [i, email] of alias.entries()) {
+            await publico("POST", "/auth/register", { name: `Alias ${i}`, email, password: "secreta1" });
+            expect((await publico("POST", "/auth/login", { email, password: "secreta1" })).status).toBe(200);
+        }
+
+        expect(await executeQuery("SELECT id FROM entity_invitations WHERE status = 'ACCEPTED'")).toHaveLength(3);
+        expect((await ana.get("/user/plan")).data.referrals.effective).toBe(1);
+        expect((await estado()).referral_months_granted).toBe(0);
+    });
+
     it("la misma persona aceptada dos veces suma una sola", async () => {
         await invitarYAceptar(["Caro"]);
         const [caro] = await executeQuery("SELECT id FROM users WHERE email = $1", [emailDe("Caro")]);

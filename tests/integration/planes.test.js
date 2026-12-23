@@ -41,7 +41,7 @@ describe("plan Gratis", () => {
             plan: "GRATIS",
             bonus: false,
             limits: LIMITES_GRATIS,
-            usage: { entities: 1, active_expenses: 1, categories: 0, linked_people: 0 },
+            usage: { entities: 1, active_expenses: 1, categories: 0 },
             referrals: {
                 effective: 0,
                 per_reward: INVITADOS_POR_MES,
@@ -95,28 +95,19 @@ describe("plan Gratis", () => {
         expect(response.code).toBe(ErrorCode.PLAN_CATEGORY_LIMIT);
     });
 
-    it("no deja vincular más personas que el límite, pero sí cambiar la persona de una entidad ya vinculada", async () => {
-        const limite = LIMITES_GRATIS.linked_people;
+    it("no limita las personas vinculadas", async () => {
         const personas = [];
-        for (let i = 0; i < limite + 2; i += 1) personas.push(await createUser(`Persona${i}`));
-        const entidades = await crearEntidades(ana, limite + 1);
-        for (let i = 0; i < limite; i += 1) {
+        for (let i = 0; i < 9; i += 1) personas.push(await createUser(`Persona${i}`));
+        const entidades = await crearEntidades(ana, 8);
+        for (let i = 0; i < 8; i += 1) {
             const vinculo = await ana.put(`/entidades-financieras/${entidades[i]}/vincular-usuario`, { email: personas[i].email });
             expect(vinculo.status).toBe(200);
         }
 
-        const unaMas = await ana.put(`/entidades-financieras/${entidades[limite]}/vincular-usuario`, {
-            email: personas[limite].email,
-        });
-        const creadaVinculada = await ana.post("/entidades-financieras", { name: "Nueva", email: personas[limite].email });
-        const cambio = await ana.put(`/entidades-financieras/${entidades[0]}/vincular-usuario`, {
-            email: personas[limite + 1].email,
-        });
+        const creadaVinculada = await ana.post("/entidades-financieras", { name: "Nueva", email: personas[8].email });
 
-        expect(LIMITES_GRATIS.linked_people).toBe(6);
-        expect(unaMas.code).toBe(ErrorCode.PLAN_LINK_LIMIT);
-        expect(creadaVinculada.code).toBe(ErrorCode.PLAN_LINK_LIMIT);
-        expect(cambio.status).toBe(200);
+        expect(LIMITES_GRATIS).not.toHaveProperty("linked_people");
+        expect(creadaVinculada.status).toBe(201);
     });
 
     it("deja restaurar gastos y entidades eliminadas", async () => {

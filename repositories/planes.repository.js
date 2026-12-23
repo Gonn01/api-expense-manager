@@ -17,12 +17,6 @@ export class PlanesRepository {
             `SELECT
                 (SELECT COUNT(*) FROM financial_entities
                  WHERE user_id = $1 AND deleted = false)::int AS entities,
-                ((SELECT COUNT(*) FROM financial_entities
-                  WHERE user_id = $1 AND deleted = false AND linked_user_id IS NOT NULL)
-                 + (SELECT COUNT(*) FROM entity_invitations ei
-                    JOIN financial_entities fe ON fe.id = ei.entity_id
-                    WHERE ei.inviter_id = $1 AND ei.status = 'PENDING' AND ei.expires_at > now()
-                      AND fe.deleted = false AND fe.linked_user_id IS NULL))::int AS linked_people,
                 (SELECT COUNT(*) FROM user_categories
                  WHERE user_id = $1 AND deleted = false)::int AS categories,
                 (SELECT COUNT(*) FROM purchases p
@@ -35,7 +29,6 @@ export class PlanesRepository {
             entities: row?.entities ?? 0,
             active_expenses: row?.active_expenses ?? 0,
             categories: row?.categories ?? 0,
-            linked_people: row?.linked_people ?? 0,
         };
     }
 
@@ -51,15 +44,15 @@ export class PlanesRepository {
         return row ?? null;
     }
 
-    async countEffectiveReferrals(userId) {
-        const [row] = await executeQuery(
-            `SELECT COUNT(DISTINCT ei.accepted_user_id)::int AS effective
+    async getEffectiveReferralEmails(userId) {
+        const rows = await executeQuery(
+            `SELECT DISTINCT invitado.email
              FROM entity_invitations ei
              JOIN users invitado ON invitado.id = ei.accepted_user_id
              WHERE ei.inviter_id = $1 AND ei.status = $2 AND invitado.created_at > ei.created_at`,
             [userId, InvitationStatus.ACCEPTED],
         );
-        return row?.effective ?? 0;
+        return rows.map((row) => row.email);
     }
 
     async grantReferralMonths(userId, months) {

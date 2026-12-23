@@ -11,7 +11,8 @@ import {
 } from "../utils/planes.js";
 
 const USER = 1;
-const USO_VACIO = { entities: 0, active_expenses: 0, categories: 0, linked_people: 0 };
+const USO_VACIO = { entities: 0, active_expenses: 0, categories: 0 };
+const invitados = (cantidad) => Array.from({ length: cantidad }, (_, i) => `persona${i}@mail.com`);
 const SIN_PREMIO = { plan: "GRATIS", bonus_until: null, months_granted: 0, banked_months: 0 };
 const VENCE = "2027-02-22T12:00:00.000Z";
 
@@ -26,7 +27,7 @@ describe("PlanesService", () => {
     };
 
     const conInvitaciones = (efectivas, estado = {}) => {
-        planesRepository.countEffectiveReferrals.mockResolvedValue(efectivas);
+        planesRepository.getEffectiveReferralEmails.mockResolvedValue(invitados(efectivas));
         planesRepository.getReferralState.mockResolvedValue({ ...SIN_PREMIO, ...estado });
     };
 
@@ -35,7 +36,7 @@ describe("PlanesService", () => {
             getPlan: vi.fn(),
             getUsage: vi.fn(),
             getReferralState: vi.fn(async () => SIN_PREMIO),
-            countEffectiveReferrals: vi.fn(async () => 0),
+            getEffectiveReferralEmails: vi.fn(async () => []),
             grantReferralMonths: vi.fn(async (userId, months) => [
                 { plan: "GRATIS", bonus_until: VENCE, banked_months: 0, months },
             ]),
@@ -103,7 +104,6 @@ describe("PlanesService", () => {
         ["assertPuedeCrearEntidad", "entities", ErrorCode.PLAN_ENTITY_LIMIT],
         ["assertPuedeCrearGasto", "active_expenses", ErrorCode.PLAN_EXPENSE_LIMIT],
         ["assertPuedeCrearCategoria", "categories", ErrorCode.PLAN_CATEGORY_LIMIT],
-        ["assertPuedeVincular", "linked_people", ErrorCode.PLAN_LINK_LIMIT],
     ];
 
     describe.each(limites)("%s", (metodo, campo, code) => {
@@ -132,11 +132,9 @@ describe("PlanesService", () => {
         });
     });
 
-    it("volver a vincular una entidad ya vinculada no suma una persona", async () => {
-        conPlan("GRATIS", { linked_people: LIMITES_GRATIS.linked_people });
-
-        await expect(service.assertPuedeVincular(USER, true)).resolves.toBeUndefined();
-        expect(planesRepository.getPlan).not.toHaveBeenCalled();
+    it("el plan Gratis no limita las personas vinculadas", () => {
+        expect(LIMITES_GRATIS).not.toHaveProperty("linked_people");
+        expect(service.assertPuedeVincular).toBeUndefined();
     });
 
     it("las notificaciones son solo del plan Pago", async () => {
@@ -182,6 +180,18 @@ describe("PlanesService", () => {
             expect(premio).toMatchObject({ months: meses, banked: false, bonus_until: VENCE });
         });
 
+        it("los alias con + y los puntos de Gmail cuentan como una sola persona", async () => {
+            planesRepository.getReferralState.mockResolvedValue(SIN_PREMIO);
+            planesRepository.getEffectiveReferralEmails.mockResolvedValue([
+                "ana+1@gmail.com",
+                "ana+2@gmail.com",
+                "a.na@gmail.com",
+            ]);
+
+            await expect(service.premiarInvitaciones(USER)).resolves.toBeNull();
+            expect((await service.resumen(USER)).referrals.effective).toBe(1);
+        });
+
         it("no vuelve a dar un mes ya otorgado, ni quita meses si bajan las efectivas", async () => {
             conInvitaciones(5, { months_granted: 1 });
             await expect(service.premiarInvitaciones(USER)).resolves.toBeNull();
@@ -208,7 +218,7 @@ describe("PlanesService", () => {
             planesRepository.getReferralState.mockResolvedValue(null);
 
             await expect(service.premiarInvitaciones(USER)).resolves.toBeNull();
-            expect(planesRepository.countEffectiveReferrals).not.toHaveBeenCalled();
+            expect(planesRepository.getEffectiveReferralEmails).not.toHaveBeenCalled();
         });
     });
 });
