@@ -1,6 +1,7 @@
 import { Plan } from "../utils/enums.js";
 import { customError, ErrorCode } from "../utils/errors.js";
-import { LIMITES_GRATIS, inicioDelHistorial } from "../utils/planes.js";
+import { referralEmailKey } from "../utils/normalize-email.js";
+import { LIMITES_GRATIS, inicioDelHistorial, mesesPorInvitaciones, progresoDeInvitaciones } from "../utils/planes.js";
 
 export class PlanesService {
     constructor({ planesRepository }) {
@@ -17,15 +18,44 @@ export class PlanesService {
         return this.planesRepository.getUsage(userId);
     }
 
+    async #contarEfectivas(userId) {
+        const emails = await this.planesRepository.getEffectiveReferralEmails(userId);
+        return new Set(emails.map(referralEmailKey)).size;
+    }
+
     async resumen(userId) {
-        const [gratis, usage] = await Promise.all([
+        const [gratis, usage, estado, efectivas] = await Promise.all([
             this.#esGratis(userId),
             this.planesRepository.getUsage(userId),
+            this.planesRepository.getReferralState(userId),
+            this.#contarEfectivas(userId),
         ]);
+        const bonusUntil = estado?.bonus_until ?? null;
         return {
             plan: gratis ? Plan.GRATIS : Plan.PAGO,
+            bonus: !gratis && estado?.plan !== Plan.PAGO && bonusUntil !== null,
             limits: gratis ? LIMITES_GRATIS : null,
             usage,
+            referrals: {
+                ...progresoDeInvitaciones(efectivas),
+                bonus_until: bonusUntil,
+                banked_months: estado?.banked_months ?? 0,
+            },
+        };
+    }
+
+    async premiarInvitaciones(userId) {
+        const estado = await this.planesRepository.getReferralState(userId, { forUpdate: true });
+        if (!estado) return null;
+        const efectivas = await this.#contarEfectivas(userId);
+        const meses = mesesPorInvitaciones(efectivas) - estado.months_granted;
+        if (meses <= 0) return null;
+        const [premio] = await this.planesRepository.grantReferralMonths(userId, meses);
+        return {
+            months: meses,
+            banked: premio?.plan === Plan.PAGO,
+            bonus_until: premio?.bonus_until ?? null,
+            banked_months: premio?.banked_months ?? 0,
         };
     }
 
@@ -46,11 +76,6 @@ export class PlanesService {
 
     async assertPuedeCrearCategoria(userId) {
         await this.#assertBajoElLimite(userId, "categories", ErrorCode.PLAN_CATEGORY_LIMIT);
-    }
-
-    async assertPuedeVincular(userId, entidadYaVinculada = false) {
-        if (entidadYaVinculada) return;
-        await this.#assertBajoElLimite(userId, "linked_people", ErrorCode.PLAN_LINK_LIMIT);
     }
 
     async incluyeNotificaciones(userId) {

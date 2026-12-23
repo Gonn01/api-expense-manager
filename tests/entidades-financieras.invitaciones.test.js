@@ -35,7 +35,7 @@ describe("EntidadesFinancierasService: invitar a una persona sin cuenta", () => 
             cancelarDeEntidades: vi.fn(async () => []),
         };
         vinculosEntidadService = { aplicar: vi.fn(async (entidad, _userId, user) => ({ ...entidad, linked_user_id: user.id })) };
-        planesService = { assertPuedeCrearEntidad: vi.fn(async () => {}), assertPuedeVincular: vi.fn(async () => {}) };
+        planesService = { assertPuedeCrearEntidad: vi.fn(async () => {}) };
         service = new EntidadesFinancierasService({
             entidadesFinancierasRepository,
             gastosRepository: {},
@@ -60,12 +60,10 @@ describe("EntidadesFinancierasService: invitar a una persona sin cuenta", () => 
         const result = await service.crear("Caro", ANA, "nuevo@test.com", { invitar: true });
 
         expect(entidadesFinancierasRepository.create).toHaveBeenCalledWith("Caro", ANA);
-        expect(planesService.assertPuedeVincular).toHaveBeenCalledWith(ANA);
         expect(invitacionesService.crearParaEntidad).toHaveBeenCalledWith(
             expect.objectContaining({ id: ENTIDAD }),
             ANA,
             "nuevo@test.com",
-            { planVerificado: true },
         );
         expect(result).toEqual({ id: ENTIDAD, name: "Caro", linked_user_id: null, ...INVITACION });
     });
@@ -88,7 +86,7 @@ describe("EntidadesFinancierasService: invitar a una persona sin cuenta", () => 
         expect(entidadesFinancierasRepository.create).not.toHaveBeenCalled();
     });
 
-    it("vincular una entidad con invitación pendiente la cancela y no la vuelve a contar en el plan", async () => {
+    it("vincular una entidad con invitación pendiente la cancela", async () => {
         entidadesFinancierasRepository.getById.mockResolvedValue([
             { id: ENTIDAD, linked_user_id: null, pending_invitation: { email: "nuevo@test.com" } },
         ]);
@@ -96,7 +94,6 @@ describe("EntidadesFinancierasService: invitar a una persona sin cuenta", () => 
 
         await service.vincularUsuario(ENTIDAD, ANA, "beto@test.com");
 
-        expect(planesService.assertPuedeVincular).toHaveBeenCalledWith(ANA, true);
         expect(invitacionesService.cancelarDeEntidades).toHaveBeenCalledWith([ENTIDAD]);
         expect(vinculosEntidadService.aplicar).toHaveBeenCalled();
     });

@@ -14,6 +14,7 @@ const CAMPOS_GUARDADOS = [
     "ownGastoId",
     "offerDelete",
     "entityName",
+    "months",
 ];
 
 export const debeNotificar = (userId, event, data = {}) =>

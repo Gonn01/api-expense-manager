@@ -128,6 +128,7 @@ export const PusherEvent = Object.freeze({
     ENTIDAD_DESVINCULADA: "entidad.desvinculada",
     ENTIDAD_ELIMINADA: "entidad.eliminada",
     INVITACION_ACEPTADA: "invitacion.aceptada",
+    PLAN_PREMIO_GANADO: "plan.premio_ganado",
 });
 
 export const NOTIFICACION_NUEVA_EVENT = "notificacion.nueva";

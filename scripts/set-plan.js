@@ -15,7 +15,13 @@ try {
         console.error(`No existe un usuario con el email ${email}`);
         process.exit(1);
     }
-    console.log(`Usuario ${rows[0].id} (${rows[0].email}) ahora tiene el plan ${rows[0].plan}`);
+    const [usuario] = rows;
+    console.log(`Usuario ${usuario.id} (${usuario.email}) ahora tiene el plan ${usuario.plan}`);
+    if (usuario.activated_months > 0) {
+        console.log(
+            `Se activaron ${usuario.activated_months === 1 ? "1 mes guardado" : `${usuario.activated_months} meses guardados`} de plan pago por invitaciones: lo usa hasta el ${new Date(usuario.bonus_until).toISOString()}`,
+        );
+    }
     process.exit(0);
 } catch (error) {
     console.error(error.message);

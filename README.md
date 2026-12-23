@@ -99,7 +99,7 @@ Los orígenes permitidos por CORS están definidos en `index.js`; para consumir 
 | `npm run test:coverage` | Tests con reporte de cobertura |
 | `npm run test:integration` | Tests por HTTP contra un Postgres local temporal (requiere PostgreSQL 17 o superior instalado) |
 | `npm run start:local` | API en el puerto 3100 con una base temporal y sin servicios externos |
-| `npm run plan:set -- <email> <GRATIS\|PAGO>` | Cambia a mano el plan de un usuario (no hay cobro integrado) |
+| `npm run plan:set -- <email> <GRATIS\|PAGO>` | Cambia a mano el plan de un usuario (no hay cobro integrado). Al pasarlo a `GRATIS` activa los meses de plan pago que ganó por invitaciones mientras era `PAGO`, y lo muestra en la consola |
 | `npm run invitations:purge` | Borra las invitaciones a personas sin cuenta canceladas o vencidas (también se borran solas al crear o reenviar una invitación y al iniciar sesión) |
 | `npm run evidence:load -- <carpeta>` | Prueba de carga local |
 | `npm run evidence:resilience -- <carpeta>` | Prueba local de caídas, backup y restauración |

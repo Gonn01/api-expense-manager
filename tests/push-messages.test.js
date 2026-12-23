@@ -88,6 +88,24 @@ describe("buildPushMessage", () => {
         );
     });
 
+    it("avisa el premio por invitaciones sin nombrar a nadie", () => {
+        expect(buildPushMessage(PusherEvent.PLAN_PREMIO_GANADO, { months: 1 }, "es").body).toBe(
+            "¡Ganaste un mes de plan pago gratis por invitar a 3 personas!",
+        );
+    });
+
+    it("con varios meses juntos los nombra en plural", () => {
+        expect(buildPushMessage(PusherEvent.PLAN_PREMIO_GANADO, { months: 2 }, "es").body).toBe(
+            "¡Ganaste 2 meses de plan pago gratis por tus invitaciones!",
+        );
+        expect(buildPushMessage(PusherEvent.PLAN_PREMIO_GANADO, { months: 3 }, "en").body).toBe(
+            "You earned 3 free months of the paid plan for your invitations!",
+        );
+        expect(buildPushMessage(PusherEvent.PLAN_PREMIO_GANADO, {}, "en").body).toBe(
+            "You earned a free month of the paid plan for inviting 3 people!",
+        );
+    });
+
     it("devuelve null para un evento desconocido", () => {
         expect(buildPushMessage("otro.evento", {}, "es")).toBeNull();
     });

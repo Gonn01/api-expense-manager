@@ -56,7 +56,7 @@ export class InvitacionesService {
         return entidad;
     }
 
-    async crearParaEntidad(entidad, userId, email, { planVerificado = false } = {}) {
+    async crearParaEntidad(entidad, userId, email) {
         if (!isValidEmail(email)) throw customError(ErrorCode.VALIDATION_ERROR, { details: { field: "email" } });
         const destino = normalizeEmail(email);
         if (entidad.linked_user_id) throw customError(ErrorCode.ENTITY_ALREADY_HAS_LINK);
@@ -76,9 +76,6 @@ export class InvitacionesService {
         ]);
         if (duplicada) throw customError(ErrorCode.INVITATION_ALREADY_PENDING);
 
-        if (!planVerificado) {
-            await this.planesService?.assertPuedeVincular(userId, anteriores.some((a) => a.vigente));
-        }
         await this.#consumirCupo(userId);
 
         if (anteriores.length) await this.invitacionesRepository.cancelPendingOfEntities([entidad.id]);
@@ -110,7 +107,6 @@ export class InvitacionesService {
             const [pendiente] = await this.invitacionesRepository.getPendingOfEntity(entityId);
             if (!pendiente) throw customError(ErrorCode.INVITATION_NOT_FOUND);
 
-            if (!pendiente.vigente) await this.planesService?.assertPuedeVincular(userId);
             await this.#consumirCupo(userId);
 
             const token = this.newToken();
@@ -199,11 +195,13 @@ export class InvitacionesService {
 
             await this.vinculos.aplicar(entidad, inviterId, user);
             await this.invitacionesRepository.markAccepted(invitacion.id, user.id);
+            const premio = await this.planesService?.premiarInvitaciones(inviterId);
             await triggerCompartidos(inviterId, PusherEvent.INVITACION_ACEPTADA, {
                 actorId: user.id,
                 actorName: user.name ?? null,
                 entityId: entidad.id,
             });
+            if (premio) await triggerCompartidos(inviterId, PusherEvent.PLAN_PREMIO_GANADO, { months: premio.months });
             return true;
         });
     }

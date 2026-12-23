@@ -208,7 +208,6 @@ export class EntidadesFinancierasService {
       let invitarA = null;
       if (email) {
         await this.entidadesFinancierasRepository.lockLinksOf(userId);
-        await this.planesService?.assertPuedeVincular(userId);
         try {
           linkedUser = await this.#usuarioVinculable(userId, email);
         } catch (err) {
@@ -224,9 +223,7 @@ export class EntidadesFinancierasService {
       if (linkedUser) return this.vinculos.aplicar(row, userId, linkedUser);
 
       if (invitarA) {
-        const invitacion = await this.invitacionesService.crearParaEntidad(row, userId, invitarA, {
-          planVerificado: true,
-        });
+        const invitacion = await this.invitacionesService.crearParaEntidad(row, userId, invitarA);
         return { ...row, ...invitacion };
       }
 
@@ -351,8 +348,6 @@ export class EntidadesFinancierasService {
     const entidad = await this.entidadesFinancierasRepository.getById(entityId, userId);
     if (!entidad.length) throw customError(ErrorCode.ENTITY_NOT_FOUND);
 
-    const yaCuenta = entidad[0].linked_user_id != null || entidad[0].pending_invitation != null;
-    await this.planesService?.assertPuedeVincular(userId, yaCuenta);
     const linkedUser = await this.#usuarioVinculable(userId, email);
     await this.invitacionesService?.cancelarDeEntidades([entityId]);
     return this.vinculos.aplicar(entidad[0], userId, linkedUser);
