@@ -16,8 +16,12 @@ export class PlanesRepository {
             `SELECT
                 (SELECT COUNT(*) FROM financial_entities
                  WHERE user_id = $1 AND deleted = false)::int AS entities,
-                (SELECT COUNT(*) FROM financial_entities
-                 WHERE user_id = $1 AND deleted = false AND linked_user_id IS NOT NULL)::int AS linked_people,
+                ((SELECT COUNT(*) FROM financial_entities
+                  WHERE user_id = $1 AND deleted = false AND linked_user_id IS NOT NULL)
+                 + (SELECT COUNT(*) FROM entity_invitations ei
+                    JOIN financial_entities fe ON fe.id = ei.entity_id
+                    WHERE ei.inviter_id = $1 AND ei.status = 'PENDING' AND ei.expires_at > now()
+                      AND fe.deleted = false AND fe.linked_user_id IS NULL))::int AS linked_people,
                 (SELECT COUNT(*) FROM user_categories
                  WHERE user_id = $1 AND deleted = false)::int AS categories,
                 (SELECT COUNT(*) FROM purchases p

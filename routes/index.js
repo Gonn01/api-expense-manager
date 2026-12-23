@@ -9,12 +9,14 @@ import categoriasRoutes from "./categorias.routes.js";
 import compartidosRoutes from "./compartidos.routes.js";
 import notificacionesRoutes from "./notificaciones.routes.js";
 import settlementRoutes from "./settlement.routes.js";
+import invitacionesRoutes from "./invitaciones.routes.js";
 import { makeVerifyToken } from "../factories/verify-token.factory.js";
 
 const router = express.Router();
 
 router.use("/health", healthRoutes);
 router.use("/auth", authRoutes);
+router.use("/invitaciones", invitacionesRoutes);
 router.use(makeVerifyToken());
 router.use("/user", userRoutes);
 router.use("/entidades-financieras", entidadesFinancierasRoutes);

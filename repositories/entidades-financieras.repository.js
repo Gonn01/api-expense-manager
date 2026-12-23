@@ -1,5 +1,11 @@
 import { executeQuery } from "../db.js";
 
+const PENDING_INVITATION_SQL = `(
+    SELECT json_build_object('email', ei.email, 'expires_at', ei.expires_at)
+    FROM entity_invitations ei
+    WHERE ei.entity_id = fe.id AND ei.status = 'PENDING' AND ei.expires_at > now() AND fe.deleted = false
+) AS pending_invitation`;
+
 export class EntidadesFinancierasRepository {
     async listar(userId) {
         return await executeQuery(
@@ -9,7 +15,8 @@ export class EntidadesFinancierasRepository {
                         WHERE p.status = 'ACTIVE'
                           AND (p.fixed_expense OR COALESCE(pm.paid, 0) < p.number_of_quotas)
                     )::int AS cantidad,
-                    COUNT(p.id) FILTER (WHERE p.status = 'PENDING_APPROVAL')::int AS pending_count
+                    COUNT(p.id) FILTER (WHERE p.status = 'PENDING_APPROVAL')::int AS pending_count,
+                    ${PENDING_INVITATION_SQL}
              FROM financial_entities fe
              LEFT JOIN users u ON u.id = fe.linked_user_id
              LEFT JOIN purchases p
@@ -31,7 +38,8 @@ export class EntidadesFinancierasRepository {
         return await executeQuery(
             `SELECT fe.id, fe.name, fe.user_id, fe.deleted, fe.created_at, fe.linked_user_id, fe.is_favorite,
                     fe.mercado_pago_alias,
-                    u.name AS linked_user_name, u.email AS linked_user_email
+                    u.name AS linked_user_name, u.email AS linked_user_email,
+                    ${PENDING_INVITATION_SQL}
              FROM financial_entities fe
              LEFT JOIN users u ON u.id = fe.linked_user_id
              WHERE fe.id = $1 AND fe.deleted = false AND fe.user_id = $2

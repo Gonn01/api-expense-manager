@@ -4,6 +4,7 @@ import { customError, ErrorCode } from "../utils/errors.js";
 import { verifyFirebaseIdToken } from "../utils/firebase-token.js";
 import { normalizeEmail } from "../utils/normalize-email.js";
 import { signSessionToken } from "../utils/session-token.js";
+import { logRed } from "../utils/logs-custom.js";
 
 const UNIQUE_VIOLATION = "23505";
 const PLACEHOLDER_PASSWORD_HASH = "$2b$12$ArIUFnyhsSHg5gE/cmrshetAZGE5LxKSkFzmg2.1O/V7QyfMWhLNW";
@@ -16,7 +17,9 @@ export class AuthService {
         rateLimitService,
         verifyIdToken = verifyFirebaseIdToken,
         identity = null,
+        invitacionesService = null,
     }) {
+        this.invitacionesService = invitacionesService;
         this.authRepository = authRepository;
         this.rateLimitService = rateLimitService;
         this.verifyIdToken = verifyIdToken;
@@ -38,6 +41,14 @@ export class AuthService {
         return { user, token: signSessionToken(account) };
     }
 
+    async #activarInvitaciones(account) {
+        try {
+            await this.invitacionesService?.activarPendientes(account);
+        } catch (err) {
+            logRed(`[invitaciones] falló la activación al iniciar sesión: ${err.message}`);
+        }
+    }
+
     async #legacyPasswordMatches(account, password) {
         const match = await bcrypt.compare(password, account?.password ?? PLACEHOLDER_PASSWORD_HASH);
         return Boolean(account?.password) && match;
@@ -53,6 +64,7 @@ export class AuthService {
             : await this.#loginWithLegacyPassword(normalizedEmail, password);
 
         await this.rateLimitService.reset(rules.slice(0, 1));
+        await this.#activarInvitaciones(account);
         return this.#session(account);
     }
 
@@ -130,6 +142,7 @@ export class AuthService {
         await this.rateLimitService.consume(AuthRateLimits.googleLogin(clientIp));
         const identity = await this.verifyIdToken(idToken);
         const user = await this.#resolveGoogleAccount(identity, linkOptions);
+        await this.#activarInvitaciones(user);
         return this.#session(user);
     }
 

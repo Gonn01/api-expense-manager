@@ -127,6 +127,13 @@ export const PusherEvent = Object.freeze({
     ENTIDAD_VINCULADA: "entidad.vinculada",
     ENTIDAD_DESVINCULADA: "entidad.desvinculada",
     ENTIDAD_ELIMINADA: "entidad.eliminada",
+    INVITACION_ACEPTADA: "invitacion.aceptada",
 });
 
 export const NOTIFICACION_NUEVA_EVENT = "notificacion.nueva";
+
+export const InvitationStatus = Object.freeze({
+    PENDING: "PENDING",
+    ACCEPTED: "ACCEPTED",
+    CANCELLED: "CANCELLED",
+});
